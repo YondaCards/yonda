@@ -11,7 +11,7 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
   <script src="api.js"></script>
-  <script src="trip.js?v=2"></script>
+  <script src="trip.js?v=3"></script>
   <script>
     // Любая ошибка скрипта — на экран, а не вечная «Загрузка…».
     window.addEventListener('error', function (e) {
@@ -40,7 +40,8 @@
       confirm: null,
       locations: null,
       pickLoc: null,
-      pickTrip: ''
+      pickTrip: '',
+      tripNames: null
     };
 
     function render() {
@@ -71,6 +72,12 @@
       state.screen = 'salelocation';
       render();
       apiGetCached('getLocations', {}, LOCATIONS_CACHE_KEY).then(function (locations) { state.locations = locations; render(); }).catch(onError);
+      loadTripNames().then(function (names) {
+        state.tripNames = names;
+        // Название из перемещения подставляется само — вводить заново не нужно.
+        if (!String(state.pickTrip || '').trim() && names.length) state.pickTrip = names[0];
+        if (state.screen === 'salelocation') render();
+      });
     }
 
     function renderSaleLocation() {
@@ -81,7 +88,8 @@
       }).join('');
       var tripField = state.pickLoc === MARKET_LOCATION
         ? '<label style="font-size:13px;font-weight:600;">Название выезда</label>' +
-          '<input id="sale-trip" class="name-input" type="text" list="sale-trip-names" placeholder="Например: Ташкент Сити 20.12" value="' + escapeAttr(state.pickTrip) + '">' +
+          (state.tripNames === null ? '<div style="font-size:13px;color:oklch(0.55 0.01 250);">Загружаю выезды…</div>' : tripNameChips(state.tripNames, state.pickTrip)) +
+          '<input id="sale-trip" class="name-input" type="text" list="sale-trip-names" placeholder="или новое название" value="' + escapeAttr(state.pickTrip) + '">' +
           tripNamesDatalist('sale-trip-names')
         : '';
       return '<div class="screen">' + header +
@@ -96,6 +104,9 @@
       });
       var trip = document.getElementById('sale-trip');
       if (trip) trip.oninput = function () { state.pickTrip = trip.value; };
+      document.querySelectorAll('[data-trip]').forEach(function (btn) {
+        btn.onclick = function () { state.pickTrip = btn.getAttribute('data-trip'); render(); };
+      });
       document.getElementById('sale-location-cancel').onclick = function () { state.screen = 'catalog'; render(); };
       document.getElementById('sale-location-save').onclick = function () {
         if (!state.pickLoc) { alert('Выберите склад'); return; }

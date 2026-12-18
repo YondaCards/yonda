@@ -49,3 +49,23 @@ function tripNamesDatalist(id) {
     return '<option value="' + String(n).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '">';
   }).join('') + '</datalist>';
 }
+
+// Названия выездов: с сервера (со всех телефонов, свежие первыми) + этого телефона.
+function loadTripNames() {
+  return apiGet('getTripNames', {}).catch(function () { return []; }).then(function (serverNames) {
+    var all = [];
+    (serverNames || []).concat(getTripNames()).forEach(function (n) {
+      n = String(n || '').trim();
+      if (n && all.indexOf(n) === -1) all.push(n);
+    });
+    return all;
+  });
+}
+
+// Кнопки с известными названиями: нажал — выбрал, без ввода текста.
+function tripNameChips(names, selected) {
+  return '<div class="chip-row">' + (names || []).map(function (n) {
+    var safe = String(n).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    return '<button type="button" class="chip' + (n === selected ? ' selected' : '') + '" data-trip="' + safe + '">' + safe + '</button>';
+  }).join('') + '</div>';
+}
