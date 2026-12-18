@@ -8,6 +8,7 @@
 </head>
 <body>
   <div id="app"></div>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
   <script>
     function renderHome() {
@@ -28,6 +29,6 @@
     }
     renderSignedOut();
   </script>
-  <script src="https://accounts.google.com/gsi/client" async onload="initAuth(renderHome)"></script>
+  <script src="https://accounts.google.com/gsi/client" async onload="initAuth(renderHome)" onerror="initAuth(renderHome)"></script>
 </body>
 </html>

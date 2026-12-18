@@ -8,6 +8,7 @@
 </head>
 <body>
   <div id="app"></div>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
   <script src="api.js"></script>
   <script>
@@ -357,7 +358,7 @@
 
     function onError(err) {
       if (isTokenAuthError(err)) {
-        alert('Сессия истекла — войдите заново. Введённые данные будут потеряны.');
+        if (!isTelegramMiniApp()) alert('Сессия истекла — войдите заново. Введённые данные будут потеряны.');
         signOut();
         return;
       }
@@ -383,6 +384,6 @@
 
     renderSignedOut();
   </script>
-  <script src="https://accounts.google.com/gsi/client" async onload="initAuth(onSignedIn)"></script>
+  <script src="https://accounts.google.com/gsi/client" async onload="initAuth(onSignedIn)" onerror="initAuth(onSignedIn)"></script>
 </body>
 </html>

@@ -1,11 +1,21 @@
-var API_BASE_URL = 'https://script.google.com/macros/s/AKfycbzr729tXM0xKBacLuPbsrcTV4SM--WXpHns6HAGzO9WvgKgGUZrw05vuy_766xGRlv6aQ/exec';
+var API_BASE_URL = 'https://script.google.com/macros/s/AKfycbwkdCjlR8Z7NhwXqLSC-ABv70yNDHLAjRffsfyyyVlTsyTHQBvn6Vn_qZv_qAHwZg/exec';
+
+// Inside the Telegram Mini App the request is signed by Telegram (tgInitData),
+// in a normal browser by the Google sign-in token (idToken).
+function authParams() {
+  var initData = getTelegramInitData();
+  return initData ? { tgInitData: initData } : { idToken: getIdToken() || '' };
+}
 
 function apiGet(action, params) {
   var url = API_BASE_URL + '?action=' + encodeURIComponent(action);
   Object.keys(params || {}).forEach(function (key) {
     url += '&' + encodeURIComponent(key) + '=' + encodeURIComponent(params[key]);
   });
-  url += '&idToken=' + encodeURIComponent(getIdToken() || '');
+  var auth = authParams();
+  Object.keys(auth).forEach(function (key) {
+    url += '&' + key + '=' + encodeURIComponent(auth[key]);
+  });
   return fetch(url).then(function (res) { return res.json(); }).then(function (data) {
     if (data && data.error) throw new Error(data.error);
     return data;
@@ -35,7 +45,7 @@ function apiGetCached(action, params, storageKey) {
 }
 
 function apiPost(action, body) {
-  var payload = Object.assign({ action: action, idToken: getIdToken() }, body);
+  var payload = Object.assign({ action: action }, authParams(), body);
   return fetch(API_BASE_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
