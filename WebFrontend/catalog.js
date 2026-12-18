@@ -1,6 +1,6 @@
 // Список товаров группами «Категория → Серия» со сворачиванием.
 // Порядок категорий — как в «Справочники»; неизвестные — в конце.
-var CATEGORY_ORDER = ['Альбомы', 'Открытки', 'Блокноты', 'Конверты', 'Стикеры', 'Прочее'];
+var CATEGORY_ORDER = ['Альбомы', 'Открытки', 'Блокноты', 'Стикеры', 'Подарки и прочее'];
 
 function catalogEscape(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -13,7 +13,7 @@ function renderGroupedItems(items, rowHtml, isFilled, open) {
   var cats = [];
   var byCat = {};
   items.forEach(function (it) {
-    var c = it.category || 'Прочее';
+    var c = it.category || 'Подарки и прочее';
     if (!byCat[c]) { byCat[c] = { name: c, series: [], bySeries: {} }; cats.push(byCat[c]); }
     var s = it.series || '';
     if (!byCat[c].bySeries[s]) { byCat[c].bySeries[s] = { name: s, items: [] }; byCat[c].series.push(byCat[c].bySeries[s]); }
@@ -92,7 +92,7 @@ function bindNewProductExtras(state) {
   });
 }
 
-// Товар без категории не сохраняем: иначе он молча уйдёт в «Прочее».
+// Товар без категории не сохраняем: иначе он молча уйдёт в «Подарки и прочее».
 function newProductsMissingCategory(newItems) {
   return newItems.filter(function (ni) { return !ni.category; }).map(function (ni) { return ni.name; });
 }
