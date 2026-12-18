@@ -154,10 +154,58 @@ function dashSalesHtml(daily, period) {
     '<div style="font-size:12.5px;color:' + MUTED + ';margin-top:10px;">' + dashMoney(period.sales) + ' · ' + dashEsc(period.qty) + ' шт' + diff + '</div>');
 }
 
+// Доходы (Продажа + Доход) и расходы по дням: зелёный и красный столбик, над ними прибыль дня.
+var GREEN = 'oklch(0.62 0.15 150)';
+var RED = 'oklch(0.62 0.18 25)';
+
+function dashSigned(n) {
+  if (!n) return '0';
+  return (n > 0 ? '+' : '−') + dashShort(Math.abs(n));
+}
+
+function dashFlowHtml(data, days) {
+  var today = data.today.date;
+  var rows = [];
+  for (var i = days - 1; i >= 0; i--) {
+    var date = isoShift(today, -i);
+    var t = sumPnl(data.pnlDays, date, date);
+    rows.push({ date: date, income: t.revenue, expense: t.expense, profit: t.profit });
+  }
+  var maxInc = 0, maxExp = 0;
+  rows.forEach(function (r) { maxInc = Math.max(maxInc, r.income); maxExp = Math.max(maxExp, r.expense); });
+  var scale = Math.max(maxInc + maxExp, 1);
+  var CHART = 150;
+  var upH = Math.round(CHART * maxInc / scale), downH = CHART - upH;
+  var total = sumPnl(data.pnlDays, rows[0].date, today);
+  var bars = rows.map(function (r, i) {
+    var isToday = i === rows.length - 1;
+    var hi = r.income > 0 ? Math.max(2, Math.round(CHART * r.income / scale)) : 0;
+    var he = r.expense > 0 ? Math.max(2, Math.round(CHART * r.expense / scale)) : 0;
+    var active = r.income || r.expense;
+    return '<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;">' +
+      '<div style="height:24px;position:relative;width:100%;"><div style="position:absolute;left:50%;transform:translateX(-50%);top:' + (i % 2 ? 12 : 0) + 'px;font-size:9.5px;font-weight:700;white-space:nowrap;color:' + (r.profit < 0 ? RED : GREEN) + ';">' + (active ? dashSigned(r.profit) : '') + '</div></div>' +
+      '<div title="' + r.date + ': доход ' + dashMoney(r.income) + ', расход ' + dashMoney(r.expense) + ', прибыль ' + dashMoney(r.profit) + '" style="width:100%;display:flex;flex-direction:column;align-items:center;">' +
+        '<div style="height:' + upH + 'px;width:100%;display:flex;align-items:flex-end;justify-content:center;"><div style="width:70%;max-width:14px;height:' + hi + 'px;background:' + GREEN + ';border-radius:3px 3px 0 0;"></div></div>' +
+        '<div style="height:1px;width:100%;background:oklch(0.85 0.005 250);"></div>' +
+        '<div style="height:' + downH + 'px;width:100%;display:flex;align-items:flex-start;justify-content:center;"><div style="width:70%;max-width:14px;height:' + he + 'px;background:' + RED + ';border-radius:0 0 3px 3px;"></div></div>' +
+      '</div>' +
+      '<div style="font-size:10px;margin-top:4px;color:' + (isToday ? ACCENT : MUTED) + ';font-weight:' + (isToday ? 800 : 500) + ';">' + Number(r.date.slice(8, 10)) + '</div></div>';
+  }).join('');
+  function legend(color, label, value) {
+    return '<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:9px;height:9px;border-radius:2px;background:' + color + ';"></span>' + label + ' ' + dashMoney(value) + '</span>';
+  }
+  return dashCard(dashLabel('Доходы и расходы за ' + days + ' дней') +
+    '<div style="display:flex;gap:2px;">' + bars + '</div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:' + MUTED + ';margin-top:10px;">' +
+      legend(GREEN, 'Доход', total.revenue) + legend(RED, 'Расход', total.expense) +
+      '<span>Прибыль <b style="color:' + (total.profit < 0 ? RED : GREEN) + ';">' + dashMoney(total.profit) + '</b></span></div>');
+}
+
 function renderDashboardInto(el, data, note) {
   el.innerHTML = '<div style="display:flex;flex-direction:column;gap:12px;">' +
     (note ? '<div style="font-size:12px;color:' + MUTED + ';">' + note + '</div>' : '') +
-    dashPnlHtml(data) + dashAccountsHtml(data.accounts) + dashSalesHtml(data.daily, data.period) + '</div>';
+    dashPnlHtml(data) + dashAccountsHtml(data.accounts) +
+    (data.pnlDays ? dashFlowHtml(data, 14) : dashSalesHtml(data.daily, data.period)) + '</div>';
   bindPnl(el, data);
 }
 
