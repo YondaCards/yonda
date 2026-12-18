@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yonda — Учет товаров</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
   <div id="app"></div>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
-  <script src="api.js"></script>
+  <script src="api.js?v=6"></script>
   <script src="trip.js?v=3"></script>
   <script>
     function todayIso() {
@@ -47,8 +47,8 @@
           '<div style="font-size:13px;color:oklch(0.55 0.01 250);">' + hints[a] + '</div></div></button>';
       });
       return '<div class="screen" style="padding:28px 20px 24px;gap:28px;">' +
-        '<div><div style="font-size:12.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:oklch(0.55 0.01 250);">Yonda · Учет товаров</div>' +
-        '<div style="font-size:23px;font-weight:800;">Что делаем?</div></div>' +
+        '<div style="display:flex;align-items:center;gap:8px;margin-left:-8px;">' + homeButtonHtml() + '<div><div style="font-size:12.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:oklch(0.55 0.01 250);">Yonda · Учет товаров</div>' +
+        '<div style="font-size:23px;font-weight:800;">Что делаем?</div></div></div>' +
         '<div style="display:flex;flex-direction:column;gap:12px;">' + btns + '</div></div>';
     }
 

@@ -55,3 +55,8 @@ function apiPost(action, body) {
     return data;
   });
 }
+
+// Кнопка «На главную» для верхних экранов разделов (касса, учёт, расход).
+function homeButtonHtml() {
+  return '<a class="home-btn" href="index.html?v=6" aria-label="На главную"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"></path></svg></a>';
+}

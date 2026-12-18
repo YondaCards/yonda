@@ -15,7 +15,8 @@ input::placeholder { color: oklch(0.72 0.005 250); }
 .row-stock { font-size: 12.5px; color: oklch(0.55 0.01 250); }
 .fact-input { width: 76px; height: 44px; border-radius: 10px; border: 1.5px solid oklch(0.88 0.005 250); text-align: center; font-size: 16px; font-weight: 700; color: oklch(0.2 0.01 250); background: oklch(0.98 0.002 250); }
 .name-input { flex: 1; min-width: 0; height: 44px; border-radius: 10px; border: 1.5px solid oklch(0.88 0.005 250); padding: 0 12px; font-size: 14px; font-weight: 600; background: oklch(0.98 0.002 250); }
-.footer { padding: 14px 20px 22px; border-top: 1px solid oklch(0.92 0.005 250); background: white; flex-shrink: 0; }
+.footer { padding: 14px 20px calc(22px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid oklch(0.92 0.005 250); background: white; flex-shrink: 0; position: sticky; bottom: 0; z-index: 5; }
+.home-btn { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 9px; color: oklch(0.2 0.01 250); flex-shrink: 0; }
 .primary-btn { width: 100%; padding: 16px; border-radius: 13px; border: none; background: oklch(0.45 0.14 220); color: white; font-size: 15px; font-weight: 700; }
 .dark-btn { width: 100%; padding: 16px; border-radius: 13px; border: none; background: oklch(0.2 0.01 250); color: white; font-size: 15px; font-weight: 700; }
 .card-btn { display: flex; align-items: center; gap: 14px; padding: 20px; border-radius: 14px; border: 1.5px solid oklch(0.9 0.005 250); background: white; text-align: left; width: 100%; }
