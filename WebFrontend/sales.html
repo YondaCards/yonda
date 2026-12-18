@@ -211,7 +211,8 @@
     }
 
     function bindCatalog() {
-      document.getElementById('sale-location').onclick = openSaleLocation;
+      var locationChip = document.getElementById('sale-location');
+      if (locationChip) locationChip.onclick = openSaleLocation; // пока каталог грузится, плашки нет
       var search = document.getElementById('search-input');
       if (search) search.oninput = function () { state.search = search.value; render(); };
       document.querySelectorAll('[data-add]').forEach(function (btn) {
