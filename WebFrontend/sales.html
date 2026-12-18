@@ -11,7 +11,15 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
   <script src="api.js"></script>
-  <script src="trip.js"></script>
+  <script src="trip.js?v=2"></script>
+  <script>
+    // Любая ошибка скрипта — на экран, а не вечная «Загрузка…».
+    window.addEventListener('error', function (e) {
+      var box = document.getElementById('js-error') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'js-error' }));
+      box.style.cssText = 'position:fixed;left:10px;right:10px;bottom:10px;padding:10px;border-radius:8px;background:#fee;color:#900;font:12px monospace;z-index:9999;white-space:pre-wrap;';
+      box.textContent = 'Ошибка (версия 2): ' + e.message + (e.filename ? '\n' + e.filename.split('/').pop() + ':' + e.lineno : '');
+    });
+  </script>
   <script>
     // Склад продажи — настройка телефона (trip.js): выбирается плашкой в шапке
     // один раз, а не в каждой продаже. По умолчанию «Основной склад»; на выезде
