@@ -12,7 +12,7 @@
   <script src="auth.js"></script>
   <script src="api.js?v=6"></script>
   <script src="trip.js?v=4"></script>
-  <script src="catalog.js?v=1"></script>
+  <script src="catalog.js?v=2"></script>
   <script>
     function todayIso() {
       var d = new Date();
@@ -149,7 +149,8 @@
         state.customItems.forEach(function (ci) {
           rows += '<div class="row"><input class="name-input" type="text" placeholder="Название новой позиции" data-custom-name="' + ci.id + '" value="' + escapeAttr(ci.name) + '">' +
             '<input class="fact-input" style="width:64px;" type="number" inputmode="decimal" min="0" placeholder="—" data-custom-fact="' + ci.id + '" value="' + escapeAttr(ci.fact) + '">' +
-            '<button class="remove-btn" data-remove-custom="' + ci.id + '">' + removeIcon() + '</button></div>';
+            '<button class="remove-btn" data-remove-custom="' + ci.id + '">' + removeIcon() + '</button></div>' +
+            newProductExtraHtml(ci, state.items);
         });
         addRow = '<button class="add-row-btn" id="add-custom">' + plusIcon() + ' Добавить позицию</button>';
       }
@@ -192,6 +193,7 @@
         state.customItems.push({ id: 'c' + Date.now() + Math.floor(Math.random() * 1000), name: '', fact: '' });
         render();
       };
+      bindNewProductExtras(state);
       bindGroupToggles(state.open, render);
       document.getElementById('save-move').onclick = onSaveMovement;
     }
@@ -205,8 +207,10 @@
       });
       var newItems = state.action !== 'production' ? [] : state.customItems
         .filter(function (c) { return String(c.name).trim() && c.fact !== '' && !isNaN(Number(c.fact)) && Number(c.fact) > 0; })
-        .map(function (c) { return { name: String(c.name).trim(), quantity: c.fact }; });
+        .map(function (c) { return { name: String(c.name).trim(), quantity: c.fact, category: c.category || '', series: c.series || '', price: c.price || '' }; });
       if (items.length === 0 && newItems.length === 0) { alert('Введите количество хотя бы для одного товара'); return; }
+      var noCat = newProductsMissingCategory(newItems);
+      if (noCat.length) { alert('Выберите категорию для новой позиции: ' + noCat.join(', ')); return; }
       state.changes = items.map(function (i) { return { name: i.name, label: (state.action === 'writeoff' ? '−' : '+') + i.quantity }; })
         .concat(newItems.map(function (ni) { return { name: ni.name, label: '+' + ni.quantity + ' (новое)' }; }));
       var btn = document.getElementById('save-move');
@@ -303,7 +307,8 @@
       state.customItems.forEach(function (ci) {
         rows += '<div class="row"><input class="name-input" type="text" placeholder="Название позиции" data-custom-name="' + ci.id + '" value="' + escapeAttr(ci.name) + '">' +
           '<input class="fact-input" style="width:64px;" type="number" inputmode="decimal" placeholder="—" data-custom-fact="' + ci.id + '" value="' + escapeAttr(ci.fact) + '">' +
-          '<button class="remove-btn" data-remove-custom="' + ci.id + '">' + removeIcon() + '</button></div>';
+          '<button class="remove-btn" data-remove-custom="' + ci.id + '">' + removeIcon() + '</button></div>' +
+          (state.type === 'products' ? newProductExtraHtml(ci, state.items) : '');
       });
       var subtitle = state.type === 'materials' ? 'Основной склад' : state.location;
       var reconciliationToggle = (state.type === 'products' && state.location === 'Основной склад') ?
@@ -367,6 +372,7 @@
       };
       var reconciliationDate = document.getElementById('sale-reconciliation-date');
       if (reconciliationDate) reconciliationDate.onchange = function () { state.saleReconciliationDate = reconciliationDate.value; };
+      bindNewProductExtras(state);
       bindGroupToggles(state.open, render);
       document.getElementById('save-counts').onclick = onSave;
     }
@@ -384,7 +390,11 @@
       });
       var newItems = state.customItems
         .filter(function (c) { return c.name && c.fact !== '' && !isNaN(Number(c.fact)) && Number(c.fact) !== 0; })
-        .map(function (c) { return { name: c.name, fact: c.fact }; });
+        .map(function (c) { return { name: c.name, fact: c.fact, category: c.category || '', series: c.series || '', price: c.price || '' }; });
+      if (state.type === 'products') {
+        var noCat = newProductsMissingCategory(newItems);
+        if (noCat.length) { alert('Выберите категорию для новой позиции: ' + noCat.join(', ')); return; }
+      }
 
       state.changes = counts.map(function (c) {
         var item = state.items.filter(function (i) { return i.name === c.name; })[0];

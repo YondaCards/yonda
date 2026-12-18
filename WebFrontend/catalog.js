@@ -62,3 +62,37 @@ function bindGroupToggles(open, rerender) {
     };
   });
 }
+
+// Новая позиция (товар): категория, серия и цена под строкой с названием.
+function newProductExtraHtml(ci, items) {
+  var opts = '<option value="">Категория…</option>' + CATEGORY_ORDER.map(function (c) {
+    return '<option' + (ci.category === c ? ' selected' : '') + '>' + catalogEscape(c) + '</option>';
+  }).join('');
+  var series = [];
+  (items || []).forEach(function (it) { if (it.series && series.indexOf(it.series) === -1) series.push(it.series); });
+  var field = 'min-width:0;padding:8px;border:1px solid oklch(0.9 0.005 250);border-radius:8px;font-size:14px;background:#fff;';
+  return '<div class="row" style="gap:6px;padding-top:0;">' +
+    '<select data-custom-cat="' + ci.id + '" style="flex:1.2;' + field + '">' + opts + '</select>' +
+    '<input type="text" list="series-list" placeholder="Серия" data-custom-series="' + ci.id + '" value="' + catalogEscape(ci.series || '') + '" style="flex:1;' + field + '">' +
+    '<input type="number" inputmode="numeric" min="0" placeholder="Цена" data-custom-price="' + ci.id + '" value="' + catalogEscape(ci.price || '') + '" style="flex:0.8;' + field + '">' +
+    '</div><datalist id="series-list">' + series.map(function (s) { return '<option value="' + catalogEscape(s) + '">'; }).join('') + '</datalist>';
+}
+
+function bindNewProductExtras(state) {
+  [['data-custom-cat', 'category'], ['data-custom-series', 'series'], ['data-custom-price', 'price']].forEach(function (pair) {
+    document.querySelectorAll('[' + pair[0] + ']').forEach(function (el) {
+      el.onchange = function () {
+        var id = el.getAttribute(pair[0]);
+        state.customItems = state.customItems.map(function (c) {
+          if (c.id !== id) return c;
+          var next = Object.assign({}, c); next[pair[1]] = el.value; return next;
+        });
+      };
+    });
+  });
+}
+
+// Товар без категории не сохраняем: иначе он молча уйдёт в «Прочее».
+function newProductsMissingCategory(newItems) {
+  return newItems.filter(function (ni) { return !ni.category; }).map(function (ni) { return ni.name; });
+}
