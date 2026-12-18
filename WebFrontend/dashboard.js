@@ -28,16 +28,98 @@ function dashLabel(text) {
   return '<div style="font-size:12px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:' + MUTED + ';margin-bottom:10px;">' + text + '</div>';
 }
 
-function dashTodayHtml(t) {
+// --- Период P&L: день / неделя (пн–вс) / месяц, offset — сколько периодов назад.
+var MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+var MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+var WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+var pnlView = { mode: 'day', offset: 0 };
+
+function isoToDate(iso) { var p = iso.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); }
+function dateToIso(d) { return d.toISOString().slice(0, 10); }
+function isoShift(iso, days) { var d = isoToDate(iso); d.setUTCDate(d.getUTCDate() + days); return dateToIso(d); }
+function dayMonth(iso) { var d = isoToDate(iso); return d.getUTCDate() + ' ' + MONTHS_GEN[d.getUTCMonth()]; }
+
+function periodRange(mode, offset, today) {
+  if (mode === 'week') {
+    var dow = (isoToDate(today).getUTCDay() + 6) % 7;
+    var from = isoShift(today, -dow - 7 * offset), to = isoShift(from, 6);
+    var span = isoToDate(from).getUTCMonth() === isoToDate(to).getUTCMonth()
+      ? isoToDate(from).getUTCDate() + '–' + dayMonth(to) : dayMonth(from) + ' – ' + dayMonth(to);
+    return { from: from, to: to, label: offset === 0 ? 'Эта неделя' : offset === 1 ? 'Прошлая неделя' : span, sub: span };
+  }
+  if (mode === 'month') {
+    var t = isoToDate(today);
+    var first = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - offset, 1));
+    var last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+    var name = MONTHS[first.getUTCMonth()];
+    name = name.charAt(0).toUpperCase() + name.slice(1) + ' ' + first.getUTCFullYear();
+    return { from: dateToIso(first), to: dateToIso(last), label: offset === 0 ? 'Этот месяц' : name, sub: name };
+  }
+  var day = isoShift(today, -offset);
+  var wd = WEEKDAYS[isoToDate(day).getUTCDay()];
+  var sub = wd.charAt(0).toUpperCase() + wd.slice(1) + ', ' + dayMonth(day);
+  return { from: day, to: day, label: offset === 0 ? 'Сегодня' : offset === 1 ? 'Вчера' : sub, sub: sub };
+}
+
+function sumPnl(pnlDays, from, to) {
+  var r = { sales: 0, income: 0, expense: 0, qty: 0 };
+  (pnlDays || []).forEach(function (d) {
+    if (d.date < from || d.date > to) return;
+    r.sales += d.sales; r.income += d.income; r.expense += d.expense; r.qty += d.qty;
+  });
+  r.revenue = r.sales + r.income;
+  r.profit = r.revenue - r.expense;
+  return r;
+}
+
+function dashPnlHtml(data) {
+  var today = data.today.date;
+  var range = periodRange(pnlView.mode, pnlView.offset, today);
+  var t = data.pnlDays ? sumPnl(data.pnlDays, range.from, range.to)
+    : { sales: data.today.sales, income: data.today.income, revenue: data.today.revenue, expense: data.today.expense, profit: data.today.profit, qty: data.today.salesQty };
+  var earliest = data.pnlDays && data.pnlDays.length ? data.pnlDays[0].date : today;
+  var canBack = !!data.pnlDays && range.from > earliest;
+  var canFwd = pnlView.offset > 0;
+  var seg = [['day', 'День'], ['week', 'Неделя'], ['month', 'Месяц']].map(function (m) {
+    var on = pnlView.mode === m[0];
+    return '<button type="button" data-pnl-mode="' + m[0] + '" style="flex:1;border:none;padding:7px 0;border-radius:8px;font-size:13px;font-weight:' + (on ? 800 : 600) + ';' +
+      'background:' + (on ? '#fff' : 'transparent') + ';color:' + (on ? 'oklch(0.2 0.01 250)' : MUTED) + ';' + (on ? 'box-shadow:0 0 0 1px oklch(0.9 0.005 250);' : '') + '">' + m[1] + '</button>';
+  }).join('');
+  function arrow(dir, enabled) {
+    return '<button type="button" data-pnl-step="' + dir + '" aria-label="' + (dir < 0 ? 'Раньше' : 'Позже') + '"' + (enabled ? '' : ' disabled') +
+      ' style="width:36px;height:36px;border-radius:9px;border:1px solid oklch(0.9 0.005 250);background:#fff;font-size:18px;line-height:1;color:' + (enabled ? 'oklch(0.2 0.01 250)' : 'oklch(0.85 0.005 250)') + ';">' + (dir < 0 ? '‹' : '›') + '</button>';
+  }
+  return dashCard(
+    '<div style="display:flex;gap:4px;padding:3px;border-radius:10px;background:oklch(0.96 0.003 250);margin-bottom:12px;">' + seg + '</div>' +
+    '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">' + arrow(-1, canBack) +
+      '<div style="flex:1;text-align:center;"><div style="font-size:15px;font-weight:800;">' + dashEsc(range.label) + '</div>' +
+      (range.sub !== range.label ? '<div style="font-size:12px;color:' + MUTED + ';">' + dashEsc(range.sub) + '</div>' : '') + '</div>' +
+      arrow(1, canFwd) + '</div>' +
+    dashTodayBody(t));
+}
+
+function bindPnl(el, data) {
+  el.querySelectorAll('[data-pnl-mode]').forEach(function (b) {
+    b.onclick = function () { pnlView = { mode: b.getAttribute('data-pnl-mode'), offset: 0 }; renderDashboardInto(el, data, ''); };
+  });
+  el.querySelectorAll('[data-pnl-step]').forEach(function (b) {
+    b.onclick = function () {
+      if (b.disabled) return;
+      pnlView.offset = Math.max(0, pnlView.offset - Number(b.getAttribute('data-pnl-step')));
+      renderDashboardInto(el, data, '');
+    };
+  });
+}
+
+function dashTodayBody(t) {
   var profitColor = t.profit < 0 ? 'oklch(0.55 0.18 25)' : 'oklch(0.5 0.14 150)';
   function cell(label, value, color) {
     return '<div style="flex:1;min-width:0;"><div style="font-size:12px;color:' + MUTED + ';">' + label + '</div>' +
       '<div style="font-size:17px;font-weight:800;' + (color ? 'color:' + color + ';' : '') + 'white-space:nowrap;">' + dashMoney(value) + '</div></div>';
   }
-  return dashCard(dashLabel('Сегодня') +
-    '<div style="display:flex;gap:10px;">' + cell('Выручка', t.revenue) + cell('Расходы', t.expense) + cell('Прибыль', t.profit, profitColor) + '</div>' +
-    '<div style="font-size:12.5px;color:' + MUTED + ';margin-top:10px;">Продано ' + dashEsc(t.salesQty) + ' шт на ' + dashMoney(t.sales) +
-    (t.income ? ' · прочие доходы ' + dashMoney(t.income) : '') + '</div>');
+  return '<div style="display:flex;gap:10px;">' + cell('Выручка', t.revenue) + cell('Расходы', t.expense) + cell('Прибыль', t.profit, profitColor) + '</div>' +
+    '<div style="font-size:12.5px;color:' + MUTED + ';margin-top:10px;">Продано ' + dashEsc(t.qty) + ' шт на ' + dashMoney(t.sales) +
+    (t.income ? ' · прочие доходы ' + dashMoney(t.income) : '') + '</div>';
 }
 
 function dashAccountsHtml(a) {
@@ -75,7 +157,8 @@ function dashSalesHtml(daily, period) {
 function renderDashboardInto(el, data, note) {
   el.innerHTML = '<div style="display:flex;flex-direction:column;gap:12px;">' +
     (note ? '<div style="font-size:12px;color:' + MUTED + ';">' + note + '</div>' : '') +
-    dashTodayHtml(data.today) + dashAccountsHtml(data.accounts) + dashSalesHtml(data.daily, data.period) + '</div>';
+    dashPnlHtml(data) + dashAccountsHtml(data.accounts) + dashSalesHtml(data.daily, data.period) + '</div>';
+  bindPnl(el, data);
 }
 
 function loadDashboard(el) {
@@ -92,4 +175,8 @@ function loadDashboard(el) {
     if (cached && cached.data) renderDashboardInto(el, cached.data, msg + ' Показаны данные на ' + cached.at + '.');
     else el.innerHTML = '<div style="font-size:13px;color:oklch(0.55 0.18 25);">' + msg + '</div>';
   });
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { periodRange: periodRange, sumPnl: sumPnl };
 }
