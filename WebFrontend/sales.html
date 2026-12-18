@@ -11,12 +11,11 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
   <script src="api.js"></script>
+  <script src="trip.js"></script>
   <script>
-    // Stock always writes off from "Основной склад" — the point/channel a sale
-    // physically happens at was previously a separate, user-picked attribute,
-    // but the owner asked to drop that distinction entirely: every sale is now
-    // just always "Основной склад", with no selection step and nothing sent
-    // to the server for it at all (submitSale no longer takes a point).
+    // Склад продажи — настройка телефона (trip.js): выбирается плашкой в шапке
+    // один раз, а не в каждой продаже. По умолчанию «Основной склад»; на выезде
+    // на маркет — «Маркет» с названием выезда.
     var state = {
       screen: 'catalog',
       catalog: null,
@@ -30,7 +29,10 @@
       totalOverride: null,
       paymentType: null,
       submitting: false,
-      confirm: null
+      confirm: null,
+      locations: null,
+      pickLoc: null,
+      pickTrip: ''
     };
 
     function render() {
@@ -38,6 +40,62 @@
       if (state.screen === 'catalog') { app.innerHTML = renderCatalog(); bindCatalog(); return; }
       if (state.screen === 'checkout') { app.innerHTML = renderCheckout(); bindCheckout(); return; }
       if (state.screen === 'confirm') { app.innerHTML = renderConfirm(); bindConfirm(); return; }
+      if (state.screen === 'salelocation') { app.innerHTML = renderSaleLocation(); bindSaleLocation(); return; }
+    }
+
+    function saleLocationLabel() {
+      var loc = getSaleLocation();
+      var trip = getTripName();
+      return loc + (loc === MARKET_LOCATION && trip ? ' · ' + trip : '');
+    }
+
+    function renderSaleLocationChip() {
+      var isMain = getSaleLocation() === MAIN_LOCATION;
+      var style = isMain
+        ? 'border:1px solid oklch(0.88 0.005 250);background:white;color:oklch(0.45 0.01 250);'
+        : 'border:1px solid oklch(0.62 0.17 55);background:oklch(0.95 0.06 75);color:oklch(0.4 0.12 55);';
+      return '<button id="sale-location" style="margin-top:4px;padding:5px 10px;border-radius:14px;font-size:12.5px;font-weight:700;' + style + '">Склад: ' + escapeHtml(saleLocationLabel()) + ' ▾</button>';
+    }
+
+    function openSaleLocation() {
+      state.pickLoc = getSaleLocation();
+      state.pickTrip = getTripName();
+      state.screen = 'salelocation';
+      render();
+      apiGetCached('getLocations', {}, LOCATIONS_CACHE_KEY).then(function (locations) { state.locations = locations; render(); }).catch(onError);
+    }
+
+    function renderSaleLocation() {
+      var header = '<div class="header"><div><div class="title">Склад продажи</div><div class="subtitle">Запоминается на этом телефоне</div></div></div>';
+      if (state.locations === null) return '<div class="screen">' + header + '<div class="spinner">Загрузка…</div></div>';
+      var chips = state.locations.map(function (l) {
+        return '<button class="chip' + (l === state.pickLoc ? ' selected' : '') + '" data-loc="' + escapeAttr(l) + '">' + escapeHtml(l) + '</button>';
+      }).join('');
+      var tripField = state.pickLoc === MARKET_LOCATION
+        ? '<label style="font-size:13px;font-weight:600;">Название выезда</label>' +
+          '<input id="sale-trip" class="name-input" type="text" list="sale-trip-names" placeholder="Например: Ташкент Сити 20.12" value="' + escapeAttr(state.pickTrip) + '">' +
+          tripNamesDatalist('sale-trip-names')
+        : '';
+      return '<div class="screen">' + header +
+        '<div class="list" style="gap:14px;padding:16px 20px;"><div class="chip-row">' + chips + '</div>' + tripField + '</div>' +
+        '<div class="footer"><div class="service-form-actions"><button class="btn-ghost" id="sale-location-cancel">Отмена</button><button class="btn-accent-sm" id="sale-location-save">Сохранить</button></div></div></div>';
+    }
+
+    function bindSaleLocation() {
+      if (state.locations === null) return;
+      document.querySelectorAll('[data-loc]').forEach(function (btn) {
+        btn.onclick = function () { state.pickLoc = btn.getAttribute('data-loc'); render(); };
+      });
+      var trip = document.getElementById('sale-trip');
+      if (trip) trip.oninput = function () { state.pickTrip = trip.value; };
+      document.getElementById('sale-location-cancel').onclick = function () { state.screen = 'catalog'; render(); };
+      document.getElementById('sale-location-save').onclick = function () {
+        if (!state.pickLoc) { alert('Выберите склад'); return; }
+        if (state.pickLoc === MARKET_LOCATION && !String(state.pickTrip || '').trim()) { alert('Введите название выезда'); return; }
+        setSaleLocation(state.pickLoc, state.pickTrip);
+        state.screen = 'catalog';
+        render();
+      };
     }
 
     function cartTotal() {
@@ -118,7 +176,7 @@
 
       return '' +
         '<div class="screen">' +
-          '<div class="header"><div><div class="title">Продажа</div><div class="subtitle">Основной склад</div></div></div>' +
+          '<div class="header"><div><div class="title">Продажа</div>' + renderSaleLocationChip() + '</div></div>' +
           '<div style="padding:10px 20px 0;"><input class="name-input" style="width:100%;" type="text" placeholder="Поиск товара" id="search-input" value="' + escapeAttr(state.search) + '"></div>' +
           '<div class="list" style="flex:0 1 auto;max-height:38vh;">' + (catalogRows || '<div class="spinner">Ничего не найдено</div>') + '</div>' +
           '<div class="list" style="border-top:1px solid oklch(0.92 0.005 250);">' +
@@ -153,6 +211,7 @@
     }
 
     function bindCatalog() {
+      document.getElementById('sale-location').onclick = openSaleLocation;
       var search = document.getElementById('search-input');
       if (search) search.oninput = function () { state.search = search.value; render(); };
       document.querySelectorAll('[data-add]').forEach(function (btn) {
@@ -321,7 +380,7 @@
       render();
       var total = effectiveTotal();
       var itemsLabel = state.cart.map(function (i) { return i.name + ' ×' + i.qty; }).join(', ');
-      apiPost('submitSale', { items: state.cart, paymentType: state.paymentType, totalOverride: state.totalOverride })
+      apiPost('submitSale', { items: state.cart, paymentType: state.paymentType, totalOverride: state.totalOverride, location: getSaleLocation(), tripName: getSaleLocation() === MARKET_LOCATION ? getTripName() : '' })
         .then(function () {
           state.confirm = { total: total, itemsLabel: itemsLabel };
           state.submitting = false;
@@ -351,7 +410,7 @@
     function bindConfirm() {
       document.getElementById('new-sale').onclick = function () {
         var paymentType = state.paymentType;
-        state = { screen: 'catalog', catalog: state.catalog, paymentTypes: state.paymentTypes, paymentTypesError: null, search: '', cart: [], addingService: false, editingPriceId: null, editingTotal: false, totalOverride: null, paymentType: paymentType, submitting: false, confirm: null };
+        state = { screen: 'catalog', catalog: state.catalog, paymentTypes: state.paymentTypes, paymentTypesError: null, search: '', cart: [], addingService: false, editingPriceId: null, editingTotal: false, totalOverride: null, paymentType: paymentType, submitting: false, confirm: null, locations: state.locations, pickLoc: null, pickTrip: '' };
         render();
       };
     }
