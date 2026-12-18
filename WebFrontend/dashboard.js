@@ -163,42 +163,70 @@ function dashSigned(n) {
   return (n > 0 ? '+' : '−') + dashShort(Math.abs(n));
 }
 
-function dashFlowHtml(data, days) {
-  var today = data.today.date;
+var flowSelected = null;
+
+function dashFlowRows(data, days) {
   var rows = [];
   for (var i = days - 1; i >= 0; i--) {
-    var date = isoShift(today, -i);
+    var date = isoShift(data.today.date, -i);
     var t = sumPnl(data.pnlDays, date, date);
     rows.push({ date: date, income: t.revenue, expense: t.expense, profit: t.profit });
   }
-  var maxInc = 0, maxExp = 0;
-  rows.forEach(function (r) { maxInc = Math.max(maxInc, r.income); maxExp = Math.max(maxExp, r.expense); });
-  var scale = Math.max(maxInc + maxExp, 1);
-  var CHART = 150;
-  var upH = Math.round(CHART * maxInc / scale), downH = CHART - upH;
-  var total = sumPnl(data.pnlDays, rows[0].date, today);
+  return rows;
+}
+
+function dashFlowDetail(r) {
+  var wd = WEEKDAYS[isoToDate(r.date).getUTCDay()];
+  return '<b style="color:oklch(0.2 0.01 250);">' + wd.charAt(0).toUpperCase() + wd.slice(1) + ', ' + dayMonth(r.date) + '</b>: доход ' + dashMoney(r.income) +
+    ' · расход ' + dashMoney(r.expense) + ' · прибыль <b style="color:' + (r.profit < 0 ? RED : GREEN) + ';">' + dashMoney(r.profit) + '</b>';
+}
+
+// Один столбик на день — прибыль дня: зелёный вверх от нуля, красный вниз.
+// Нажатие на день показывает доход и расход строкой под графиком.
+function dashFlowHtml(data, days) {
+  var rows = dashFlowRows(data, days);
+  var maxUp = 0, maxDown = 0;
+  rows.forEach(function (r) { maxUp = Math.max(maxUp, r.profit); maxDown = Math.max(maxDown, -r.profit); });
+  var CHART = 140;
+  var range = Math.max(maxUp + maxDown, 1);
+  var upH = maxDown === 0 ? CHART : Math.round(CHART * maxUp / range);
+  var downH = CHART - upH;
+  if (flowSelected === null || flowSelected >= rows.length) flowSelected = rows.length - 1;
   var bars = rows.map(function (r, i) {
     var isToday = i === rows.length - 1;
-    var hi = r.income > 0 ? Math.max(2, Math.round(CHART * r.income / scale)) : 0;
-    var he = r.expense > 0 ? Math.max(2, Math.round(CHART * r.expense / scale)) : 0;
-    var active = r.income || r.expense;
-    return '<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;">' +
-      '<div style="height:24px;position:relative;width:100%;"><div style="position:absolute;left:50%;transform:translateX(-50%);top:' + (i % 2 ? 12 : 0) + 'px;font-size:9.5px;font-weight:700;white-space:nowrap;color:' + (r.profit < 0 ? RED : GREEN) + ';">' + (active ? dashSigned(r.profit) : '') + '</div></div>' +
-      '<div title="' + r.date + ': доход ' + dashMoney(r.income) + ', расход ' + dashMoney(r.expense) + ', прибыль ' + dashMoney(r.profit) + '" style="width:100%;display:flex;flex-direction:column;align-items:center;">' +
-        '<div style="height:' + upH + 'px;width:100%;display:flex;align-items:flex-end;justify-content:center;"><div style="width:70%;max-width:14px;height:' + hi + 'px;background:' + GREEN + ';border-radius:3px 3px 0 0;"></div></div>' +
-        '<div style="height:1px;width:100%;background:oklch(0.85 0.005 250);"></div>' +
-        '<div style="height:' + downH + 'px;width:100%;display:flex;align-items:flex-start;justify-content:center;"><div style="width:70%;max-width:14px;height:' + he + 'px;background:' + RED + ';border-radius:0 0 3px 3px;"></div></div>' +
-      '</div>' +
-      '<div style="font-size:10px;margin-top:4px;color:' + (isToday ? ACCENT : MUTED) + ';font-weight:' + (isToday ? 800 : 500) + ';">' + Number(r.date.slice(8, 10)) + '</div></div>';
+    var sel = i === flowSelected;
+    var h = r.profit ? Math.max(3, Math.round(CHART * Math.abs(r.profit) / range)) : 0;
+    var color = r.profit < 0 ? RED : GREEN;
+    return '<button type="button" data-flow-day="' + i + '" aria-label="' + r.date + '" style="flex:1;min-width:0;border:none;padding:4px 0 2px;border-radius:6px;background:' + (sel ? 'oklch(0.95 0.01 220)' : 'transparent') + ';display:flex;flex-direction:column;align-items:center;">' +
+      '<div style="height:' + upH + 'px;width:100%;display:flex;align-items:flex-end;justify-content:center;">' + (r.profit > 0 ? '<div style="width:62%;max-width:14px;height:' + h + 'px;background:' + color + ';border-radius:3px 3px 0 0;"></div>' : '') + '</div>' +
+      '<div style="height:1px;width:100%;background:oklch(0.82 0.005 250);"></div>' +
+      '<div style="height:' + downH + 'px;width:100%;display:flex;align-items:flex-start;justify-content:center;">' + (r.profit < 0 ? '<div style="width:62%;max-width:14px;height:' + h + 'px;background:' + color + ';border-radius:0 0 3px 3px;"></div>' : '') + '</div>' +
+      '<div style="font-size:10px;margin-top:4px;color:' + (sel || isToday ? ACCENT : MUTED) + ';font-weight:' + (sel || isToday ? 800 : 500) + ';">' + Number(r.date.slice(8, 10)) + '</div></button>';
   }).join('');
-  function legend(color, label, value) {
-    return '<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:9px;height:9px;border-radius:2px;background:' + color + ';"></span>' + label + ' ' + dashMoney(value) + '</span>';
-  }
-  return dashCard(dashLabel('Доходы и расходы за ' + days + ' дней') +
-    '<div style="display:flex;gap:2px;">' + bars + '</div>' +
-    '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:' + MUTED + ';margin-top:10px;">' +
-      legend(GREEN, 'Доход', total.revenue) + legend(RED, 'Расход', total.expense) +
-      '<span>Прибыль <b style="color:' + (total.profit < 0 ? RED : GREEN) + ';">' + dashMoney(total.profit) + '</b></span></div>');
+  var total = sumPnl(data.pnlDays, rows[0].date, data.today.date);
+  return dashCard(dashLabel('Прибыль по дням · ' + days + ' дней') +
+    '<div style="display:flex;gap:1px;">' + bars + '</div>' +
+    '<div id="flow-detail" style="font-size:12.5px;color:' + MUTED + ';margin-top:8px;min-height:36px;line-height:1.45;">' + dashFlowDetail(rows[flowSelected]) + '</div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:' + MUTED + ';margin-top:8px;padding-top:8px;border-top:1px solid oklch(0.93 0.005 250);">' +
+      '<span>За ' + days + ' дней: доход ' + dashMoney(total.revenue) + '</span><span>расход ' + dashMoney(total.expense) + '</span>' +
+      '<span>прибыль <b style="color:' + (total.profit < 0 ? RED : GREEN) + ';">' + dashMoney(total.profit) + '</b></span></div>');
+}
+
+function bindFlow(el, data, days) {
+  var rows = dashFlowRows(data, days);
+  el.querySelectorAll('[data-flow-day]').forEach(function (b) {
+    b.onclick = function () {
+      flowSelected = Number(b.getAttribute('data-flow-day'));
+      el.querySelectorAll('[data-flow-day]').forEach(function (o) {
+        var on = o === b, isToday = Number(o.getAttribute('data-flow-day')) === rows.length - 1;
+        o.style.background = on ? 'oklch(0.95 0.01 220)' : 'transparent';
+        var lbl = o.lastElementChild;
+        lbl.style.color = on || isToday ? ACCENT : MUTED;
+        lbl.style.fontWeight = on || isToday ? 800 : 500;
+      });
+      el.querySelector('#flow-detail').innerHTML = dashFlowDetail(rows[flowSelected]);
+    };
+  });
 }
 
 function renderDashboardInto(el, data, note) {
@@ -207,6 +235,7 @@ function renderDashboardInto(el, data, note) {
     dashPnlHtml(data) + dashAccountsHtml(data.accounts) +
     (data.pnlDays ? dashFlowHtml(data, 14) : dashSalesHtml(data.daily, data.period)) + '</div>';
   bindPnl(el, data);
+  if (data.pnlDays) bindFlow(el, data, 14);
 }
 
 function loadDashboard(el) {
