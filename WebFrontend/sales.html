@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yonda — Продажа</title>
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
   <div id="app"></div>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
-  <script src="api.js?v=6"></script>
+  <script src="api.js?v=10"></script>
   <script src="trip.js?v=4"></script>
   <script>
     // Любая ошибка скрипта — на экран, а не вечная «Загрузка…».
@@ -138,7 +138,7 @@
 
     function renderCatalog() {
       if (state.catalog === null) {
-        return '<div class="screen"><div class="header">' + homeButtonHtml() + '<div class="title">Продажа</div></div><div class="spinner">Загрузка…</div></div>';
+        return '<div class="screen"><div class="header"><div class="title">Продажа</div></div><div class="spinner" style="flex:1;">Загрузка…</div>' + bottomDockHtml('sales') + '</div>';
       }
       var q = state.search.trim().toLowerCase();
       var visible = state.catalog.filter(function (item) {
@@ -195,7 +195,7 @@
 
       return '' +
         '<div class="screen">' +
-          '<div class="header">' + homeButtonHtml() + '<div><div class="title">Продажа</div>' + renderSaleLocationChip() + '</div></div>' +
+          '<div class="header"><div><div class="title">Продажа</div>' + renderSaleLocationChip() + '</div></div>' +
           '<div style="padding:10px 20px 0;"><input class="name-input" style="width:100%;" type="text" placeholder="Поиск товара" id="search-input" value="' + escapeAttr(state.search) + '"></div>' +
           '<div class="list" style="flex:0 1 auto;max-height:38vh;">' + (catalogRows || '<div class="spinner">Ничего не найдено</div>') + '</div>' +
           '<div class="list" style="border-top:1px solid oklch(0.92 0.005 250);">' +
@@ -203,10 +203,8 @@
             serviceForm +
             (!state.addingService ? '<button class="add-row-btn" id="add-service">' + plusIcon() + ' Добавить услугу</button>' : '') +
           '</div>' +
-          '<div class="footer">' +
-            renderTotalRow() +
-            '<button class="primary-btn" id="go-checkout"' + (state.cart.length === 0 ? ' disabled' : '') + '>Оформить продажу</button>' +
-          '</div>' +
+          bottomDockHtml('sales', renderTotalRow() +
+            '<button class="primary-btn" id="go-checkout"' + (state.cart.length === 0 ? ' disabled' : '') + '>Оформить продажу</button>') +
         '</div>';
     }
 

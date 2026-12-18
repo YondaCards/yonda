@@ -4,28 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yonda</title>
-<link rel="stylesheet" href="styles.css?v=9">
+<link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
   <div id="app"></div>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
-  <script src="api.js?v=6"></script>
+  <script src="api.js?v=10"></script>
   <script src="dashboard.js?v=1"></script>
   <script>
     function renderHome() {
       document.getElementById('app').innerHTML =
-        '<div class="screen" style="padding:24px 20px 24px;gap:14px;">' +
+        '<div class="screen"><div style="flex:1;padding:24px 20px;display:flex;flex-direction:column;gap:14px;">' +
           '<div><div style="font-size:12.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:oklch(0.55 0.01 250);">Yonda</div>' +
           '<div style="font-size:23px;font-weight:800;">Главная</div></div>' +
           '<div id="dashboard"></div>' +
-          '<a class="card-btn" href="sales.html?v=9"><div style="flex:1;"><div style="font-size:16px;font-weight:700;">Продажа</div>' +
-          '<div style="font-size:13px;color:oklch(0.55 0.01 250);">Оформить продажу на выставке</div></div></a>' +
-          '<a class="card-btn" href="inventory.html?v=9"><div style="flex:1;"><div style="font-size:16px;font-weight:700;">Учет товаров</div>' +
-          '<div style="font-size:13px;color:oklch(0.55 0.01 250);">Инвентаризация, производство, списание, перемещение</div></div></a>' +
-          '<a class="card-btn" href="expense.html?v=9"><div style="flex:1;"><div style="font-size:16px;font-weight:700;">Расход</div>' +
-          '<div style="font-size:13px;color:oklch(0.55 0.01 250);">Записать расход</div></div></a>' +
-        '</div>';
+        '</div>' + bottomDockHtml('home') + '</div>';
       loadDashboard(document.getElementById('dashboard'));
     }
     function renderSignedOut() {
