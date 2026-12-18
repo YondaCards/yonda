@@ -11,7 +11,7 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
   <script src="api.js?v=6"></script>
-  <script src="trip.js?v=3"></script>
+  <script src="trip.js?v=4"></script>
   <script>
     function todayIso() {
       var d = new Date();
@@ -20,7 +20,7 @@
       return d.getFullYear() + '-' + mm + '-' + dd;
     }
 
-    var ACTION_TITLES = { inventory: 'Инвентаризация', production: 'Производство', writeoff: 'Списание', transfer: 'Перемещение' };
+    var ACTION_TITLES = { inventory: 'Инвентаризация', production: 'Производство', writeoff: 'Списание', transfer: 'Перемещение', closetrip: 'Закрытие выезда' };
     var ACTION_QTY_LABELS = { production: 'Произведено', writeoff: 'Списано', transfer: 'Переместить' };
     function initialState() {
       return { screen: 'action', action: null, type: null, location: null, from: '', to: '', tripName: getTripName(), tripNames: null, locations: null, items: null, facts: {}, customItems: [], changes: [], written: 0, isSaleReconciliation: false, saleReconciliationDate: todayIso() };
@@ -36,11 +36,12 @@
       if (state.screen === 'location') { app.innerHTML = renderLocation(); bindLocation(); return; }
       if (state.screen === 'counting') { app.innerHTML = renderCounting(); bindCounting(); return; }
       if (state.screen === 'confirm') { app.innerHTML = renderConfirm(); bindConfirm(); return; }
+      if (state.screen === 'closetrip') { app.innerHTML = renderCloseTrip(); bindCloseTrip(); return; }
     }
 
     function renderAction() {
-      var order = ['inventory', 'production', 'writeoff', 'transfer'];
-      var hints = { inventory: 'Сверить фактические остатки', production: 'Приход произведённых товаров', writeoff: 'Списание (продажа) со склада', transfer: 'Между складами' };
+      var order = ['inventory', 'production', 'writeoff', 'transfer', 'closetrip'];
+      var hints = { inventory: 'Сверить фактические остатки', production: 'Приход произведённых товаров', writeoff: 'Списание (продажа) со склада', transfer: 'Между складами', closetrip: 'Вернуть остатки с маркета на основной склад' };
       var btns = '';
       order.forEach(function (a) {
         btns += '<button class="card-btn" data-action="' + a + '"><div style="flex:1;"><div style="font-size:16px;font-weight:700;">' + ACTION_TITLES[a] + '</div>' +
@@ -59,6 +60,7 @@
           state = initialState(); state.action = a;
           if (a === 'inventory') { state.screen = 'type'; render(); return; }
           if (a === 'production') { state.location = 'Основной склад'; loadMovementItems(state.location); return; }
+          if (a === 'closetrip') { openCloseTrip(); return; }
           state.screen = a === 'transfer' ? 'transferpick' : 'location';
           state.locations = null; render();
           apiGetCached('getLocations', {}, LOCATIONS_CACHE_KEY).then(function (locations) { state.locations = locations; render(); }).catch(onError);
@@ -401,6 +403,129 @@
         });
     }
 
+    // ── Закрытие выезда ─────────────────────────────────────────────
+    // «Вернули» заранее = сколько числится на «Маркет»: правят только то,
+    // чего вернули меньше (или больше). Сервер переносит вернувшееся на
+    // «Основной склад», недостачу списывает продажей, «Маркет» обнуляет.
+    function openCloseTrip() {
+      state.screen = 'closetrip'; state.items = null; state.facts = {}; state.tripName = getTripName(); state.tripNames = null;
+      render();
+      apiGet('getMarketStock', {}).then(function (items) {
+        state.items = items;
+        items.forEach(function (it) { state.facts[it.name] = String(Math.max(Number(it.current) || 0, 0)); });
+        render();
+      }).catch(onError);
+      loadTripNames().then(function (names) {
+        state.tripNames = names;
+        if (!String(state.tripName || '').trim() && names.length) state.tripName = names[0];
+        if (state.screen === 'closetrip') render();
+      });
+    }
+
+    function closeTripTotals() {
+      var back = 0, shortage = 0, extra = 0;
+      (state.items || []).forEach(function (it) {
+        var cur = Number(it.current) || 0;
+        var b = Number(state.facts[it.name]);
+        if (isNaN(b)) return;
+        back += b;
+        if (b < cur) shortage += cur - b;
+        if (b > cur) extra += b - cur;
+      });
+      return { back: back, shortage: shortage, extra: extra };
+    }
+
+    function renderCloseTripSummary() {
+      var t = closeTripTotals();
+      return 'Вернётся на основной склад: <b>' + t.back + '</b>' +
+        (t.shortage ? ' · не хватает: <b style="color:oklch(0.5 0.18 25);">' + t.shortage + '</b>' : '') +
+        (t.extra ? ' · лишних: <b>' + t.extra + '</b>' : '');
+    }
+
+    function closeTripMark(item) {
+      var cur = Number(item.current) || 0;
+      var raw = state.facts[item.name];
+      var b = Number(raw);
+      if (raw === '' || isNaN(b) || b === cur) return '';
+      return b < cur ? '<span class="badge-warn">не хватает ' + (cur - b) + '</span>' : '<span class="badge-edited">лишних ' + (b - cur) + '</span>';
+    }
+
+    function renderCloseTrip() {
+      var header = '<div class="header"><button class="back-btn" id="back-to-action">' + backIcon() + '</button><div><div class="title">Закрыть выезд</div><div class="subtitle">Маркет → Основной склад</div></div></div>';
+      if (state.items === null) return '<div class="screen">' + header + '<div class="spinner">Загрузка…</div></div>';
+      if (state.items.length === 0) return '<div class="screen">' + header + '<div class="spinner">На «Маркет» нет товаров — закрывать нечего.</div></div>';
+      var rows = '';
+      state.items.forEach(function (item) {
+        var cur = Number(item.current) || 0;
+        rows += '<div class="row"><div style="flex:1;"><div class="row-name">' + escapeHtml(item.name) + '</div>' +
+          '<div class="row-stock">Числится на маркете: ' + cur + ' <span data-mark="' + escapeAttr(item.name) + '">' + closeTripMark(item) + '</span></div></div>' +
+          '<input class="fact-input" type="number" inputmode="decimal" min="0" data-back="' + escapeAttr(item.name) + '" value="' + escapeAttr(state.facts[item.name]) + '"></div>';
+      });
+      var tripBlock = '<div style="padding:12px 20px 0;display:flex;flex-direction:column;gap:8px;">' +
+        '<label style="font-size:13px;font-weight:600;">Название выезда</label>' +
+        (state.tripNames ? tripNameChips(state.tripNames, state.tripName) : '') +
+        '<input id="close-trip-name" class="name-input" type="text" list="close-trip-names" value="' + escapeAttr(state.tripName) + '">' +
+        tripNamesDatalist('close-trip-names') +
+        '<div style="font-size:13px;color:oklch(0.55 0.01 250);">Вернули (количество). Исправьте только то, что отличается:</div></div>';
+      return '<div class="screen">' + header + tripBlock +
+        '<div class="list">' + rows + '</div>' +
+        '<div class="footer"><div id="close-trip-summary" style="font-size:13px;margin-bottom:10px;">' + renderCloseTripSummary() + '</div>' +
+        '<button class="primary-btn" id="save-close-trip">Закрыть выезд</button></div></div>';
+    }
+
+    function bindCloseTrip() {
+      document.getElementById('back-to-action').onclick = function () { state = initialState(); render(); };
+      if (state.items === null || state.items.length === 0) return;
+      var name = document.getElementById('close-trip-name');
+      name.oninput = function () { state.tripName = name.value; };
+      document.querySelectorAll('[data-trip]').forEach(function (btn) {
+        btn.onclick = function () { state.tripName = btn.getAttribute('data-trip'); render(); };
+      });
+      document.querySelectorAll('[data-back]').forEach(function (input) {
+        input.oninput = function () {
+          var itemName = input.getAttribute('data-back');
+          state.facts[itemName] = input.value;
+          var item = state.items.filter(function (i) { return i.name === itemName; })[0];
+          document.querySelectorAll('[data-mark]').forEach(function (m) { if (m.getAttribute('data-mark') === itemName) m.innerHTML = closeTripMark(item); });
+          document.getElementById('close-trip-summary').innerHTML = renderCloseTripSummary();
+        };
+      });
+      document.getElementById('save-close-trip').onclick = onCloseTrip;
+    }
+
+    function onCloseTrip() {
+      var tripName = String(state.tripName || '').trim();
+      if (!tripName) { alert('Введите название выезда'); return; }
+      var returned = {};
+      var bad = null;
+      state.items.forEach(function (it) {
+        var raw = state.facts[it.name];
+        if (raw === '' || raw === undefined || isNaN(Number(raw)) || Number(raw) < 0) bad = bad || it.name;
+        returned[it.name] = Number(raw);
+      });
+      if (bad) { alert('Проверьте количество у «' + bad + '»: нужно число от 0'); return; }
+      var t = closeTripTotals();
+      if (!confirm('Закрыть выезд «' + tripName + '»?\n\nНа основной склад: ' + t.back + ' шт.' +
+          (t.shortage ? '\nНе хватает (спишется как продажа): ' + t.shortage + ' шт.' : '') +
+          (t.extra ? '\nЛишних (не отметили при отправке): ' + t.extra + ' шт.' : '') +
+          '\n\nПосле этого на «Маркет» останется 0.')) return;
+      state.changes = state.items.map(function (it) {
+        var cur = Number(it.current) || 0, b = returned[it.name];
+        return { name: it.name, label: '↩ ' + b + (b < cur ? ' · −' + (cur - b) : b > cur ? ' · +' + (b - cur) : '') };
+      });
+      var btn = document.getElementById('save-close-trip');
+      btn.setAttribute('disabled', 'true'); btn.textContent = 'Сохраняем…';
+      apiPost('closeTrip', { tripName: tripName, returned: returned })
+        .then(function (result) {
+          // Выезд закрыт — касса этого телефона снова продаёт с основного склада.
+          rememberTripName(tripName);
+          if (getSaleLocation() === MARKET_LOCATION) setSaleLocation(MAIN_LOCATION, '');
+          state.written = result && typeof result.written === 'number' ? result.written : state.changes.length;
+          state.screen = 'confirm'; render();
+        })
+        .catch(function (err) { btn.removeAttribute('disabled'); btn.textContent = 'Закрыть выезд'; onError(err); });
+    }
+
     function renderConfirm() {
       var rows = '';
       state.changes.forEach(function (chg) {
@@ -412,7 +537,7 @@
         '<div class="screen">' +
           '<div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:40px 20px 22px;">' +
             '<div style="width:52px;height:52px;border-radius:50%;background:oklch(0.93 0.05 145);display:flex;align-items:center;justify-content:center;">' + checkIcon() + '</div>' +
-            '<div style="font-size:18px;font-weight:800;">' + (state.action === 'inventory' ? 'Инвентаризация сохранена' : ACTION_TITLES[state.action] + ' сохранено') + '</div>' +
+            '<div style="font-size:18px;font-weight:800;">' + (state.action === 'inventory' ? 'Инвентаризация сохранена' : state.action === 'closetrip' ? 'Выезд закрыт' : ACTION_TITLES[state.action] + ' сохранено') + '</div>' +
             '<div style="font-size:13px;color:oklch(0.55 0.01 250);text-align:center;">' + summary + '</div>' +
           '</div>' +
           '<div class="list" style="gap:8px;">' + rows + '</div>' +
