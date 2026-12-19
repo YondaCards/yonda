@@ -111,9 +111,10 @@
       document.getElementById('sale-location-save').onclick = function () {
         if (!state.pickLoc) { alert('Выберите склад'); return; }
         if (state.pickLoc === MARKET_LOCATION && !String(state.pickTrip || '').trim()) { alert('Введите название выезда'); return; }
+        var changed = state.pickLoc !== getSaleLocation();
         setSaleLocation(state.pickLoc, state.pickTrip);
         state.screen = 'catalog';
-        render();
+        if (changed) loadCatalog(); else render();
       };
     }
 
@@ -404,6 +405,7 @@
           state.submitting = false;
           state.screen = 'confirm';
           render();
+          loadCatalog(true);
         })
         .catch(function (err) {
           state.submitting = false;
@@ -453,9 +455,21 @@
       document.getElementById('app').innerHTML = '<div class="signin-wrap"><div style="font-size:16px;font-weight:700;">Войдите, чтобы продолжить</div><div id="signin-button"></div></div>';
     }
 
+    // Остатки — по складу продажи, выбранному на этом телефоне.
+    // quiet: обновить в фоне, не показывая загрузку (после продажи).
+    var catalogRequest = 0;
+    function loadCatalog(quiet) {
+      var req = ++catalogRequest;
+      if (!quiet) { state.catalog = null; render(); }
+      apiGet('getSalesCatalog', { location: getSaleLocation() }).then(function (items) {
+        if (req !== catalogRequest) return;
+        state.catalog = items;
+        render();
+      }).catch(onError);
+    }
+
     function onSignedIn() {
-      render();
-      apiGet('getSalesCatalog', {}).then(function (items) { state.catalog = items; render(); }).catch(onError);
+      loadCatalog();
       loadPaymentTypes();
     }
 
