@@ -10,7 +10,7 @@
   <div id="app"></div>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
-  <script src="api.js?v=11"></script>
+  <script src="api.js?v=12"></script>
   <script src="trip.js?v=4"></script>
   <script src="catalog.js?v=4"></script>
   <script>
@@ -450,20 +450,21 @@
     }
 
     function renderHistory() {
-      var header = '<div class="header"><button class="back-btn" id="history-back">' + backIcon() + '</button><div><div class="title">Последние продажи</div><div class="subtitle">За 30 дней · нажмите, чтобы изменить оплату</div></div></div>';
+      var header = '<div class="header"><button class="back-btn" id="history-back">' + backIcon() + '</button><div><div class="title">Последние продажи</div><div class="subtitle">За 30 дней · нажмите, чтобы изменить оплату или отменить</div></div></div>';
       var body;
       if (state.historyError) body = '<div class="spinner">Не удалось загрузить: ' + escapeHtml(state.historyError) + '</div>';
       else if (state.history === null) body = '<div class="spinner">Загрузка…</div>';
       else if (!state.history.length) body = '<div class="spinner">Продаж за 30 дней нет</div>';
       else body = state.history.map(function (s) {
-        return '<button class="row cart-pick" data-sale="' + escapeAttr(s.id) + '" style="align-items:flex-start;gap:10px;">' +
+        var muted = s.cancelled ? 'opacity:0.5;text-decoration:line-through;' : '';
+        return '<button class="row cart-pick"' + (s.cancelled ? ' disabled' : ' data-sale="' + escapeAttr(s.id) + '"') + ' style="align-items:flex-start;gap:10px;' + muted + '">' +
           '<div style="flex:1;min-width:0;text-align:left;">' +
             '<div style="font-size:12px;color:oklch(0.55 0.01 250);">' + saleTimeLabel(s.time) + (s.location ? ' · ' + escapeHtml(s.location) : '') + '</div>' +
             '<div class="row-name" style="white-space:normal;">' + escapeHtml(s.items || '—') + '</div>' +
           '</div>' +
           '<div style="text-align:right;flex-shrink:0;">' +
             '<div style="font-size:14px;font-weight:700;">' + fmtSum(s.amount) + '</div>' +
-            '<div style="font-size:12px;font-weight:600;color:oklch(0.45 0.14 220);">' + escapeHtml(s.paymentType) + (s.changed ? ' <span style="color:oklch(0.55 0.01 250);font-weight:500;">(изм.)</span>' : '') + '</div>' +
+            '<div style="font-size:12px;font-weight:600;color:' + (s.cancelled ? 'oklch(0.55 0.18 25)' : 'oklch(0.45 0.14 220)') + ';">' + (s.cancelled ? 'отменена' : escapeHtml(s.paymentType) + (s.changed ? ' <span style="color:oklch(0.55 0.01 250);font-weight:500;">(изм.)</span>' : '')) + '</div>' +
           '</div></button>';
       }).join('');
       return '<div class="screen">' + header + '<div class="list">' + body + '</div></div>';
@@ -482,6 +483,13 @@
       });
     }
 
+    // Подтверждение: в Telegram — его собственное окно, в браузере — confirm().
+    function askConfirm(text, onYes) {
+      var tg = window.Telegram && window.Telegram.WebApp;
+      if (tg && tg.showConfirm && tg.initData) { tg.showConfirm(text, function (ok) { if (ok) onYes(); }); return; }
+      if (confirm(text)) onYes();
+    }
+
     function changePayHint(from, to) {
       if (!to || from === to) return '';
       if (!isBotPayment(from) && isBotPayment(to)) return 'Доход этой продажи запишет бот ' + to + ' (вместе с комиссией) — запись дохода кассы будет удалена.';
@@ -498,7 +506,7 @@
         }).join('') + '</div>';
       var hint = changePayHint(s.paymentType, state.newPayment);
       return '<div class="screen">' +
-        '<div class="header"><button class="back-btn" id="changepay-back">' + backIcon() + '</button><div class="title">Изменить оплату</div></div>' +
+        '<div class="header"><button class="back-btn" id="changepay-back">' + backIcon() + '</button><div class="title">Продажа</div></div>' +
         '<div class="list" style="gap:12px;padding:16px 20px;">' +
           '<div><div style="font-size:12px;color:oklch(0.55 0.01 250);">' + saleTimeLabel(s.time) + '</div>' +
           '<div style="font-size:14px;font-weight:600;">' + escapeHtml(s.items || '—') + '</div>' +
@@ -506,7 +514,8 @@
           '<div style="font-size:13px;margin-top:2px;">Сейчас: <b>' + escapeHtml(s.paymentType) + '</b></div></div>' +
           '<div style="font-size:13px;font-weight:700;">Как оплатили на самом деле</div>' + chips +
           (hint ? '<div style="font-size:13px;padding:10px 12px;border-radius:10px;background:oklch(0.96 0.03 220);">' + escapeHtml(hint) + '</div>' : '') +
-          '<div style="font-size:12px;color:oklch(0.55 0.01 250);">Товар не меняется — он уже списан.</div>' +
+          '<div style="font-size:12px;color:oklch(0.55 0.01 250);">Смена оплаты товар не меняет — он уже списан.</div>' +
+          '<button id="cancel-sale" style="margin-top:8px;padding:12px;border-radius:12px;border:1.5px solid oklch(0.75 0.12 25);background:white;color:oklch(0.5 0.18 25);font-size:14px;font-weight:700;"' + (state.submitting ? ' disabled' : '') + '>Отменить продажу</button>' +
         '</div>' +
         '<div class="footer"><button class="primary-btn" id="changepay-save"' + (!state.newPayment || state.newPayment === s.paymentType || state.submitting ? ' disabled' : '') + '>' + (state.submitting ? 'Сохраняем…' : 'Сохранить') + '</button></div>' +
       '</div>';
@@ -517,6 +526,21 @@
       document.querySelectorAll('[data-newpay]').forEach(function (btn) {
         btn.onclick = function () { state.newPayment = btn.getAttribute('data-newpay'); render(); };
       });
+      var cancelBtn = document.getElementById('cancel-sale');
+      if (cancelBtn) cancelBtn.onclick = function () {
+        var s = state.editSale;
+        var money = isBotPayment(s.paymentType)
+          ? 'Оплату ' + s.paymentType + ' записал бот — деньги верните клиенту в ' + s.paymentType + ' и поправьте доход вручную.'
+          : 'Доход ' + fmtSum(s.amount) + ' будет убран.';
+        if (state.submitting) return;
+        askConfirm('Отменить продажу?\n\n' + (s.items || '') + '\n\nТовар вернётся на склад. ' + money, function () {
+          state.submitting = true;
+          render();
+          apiPost('cancelSale', { saleId: s.id })
+            .then(function () { state.submitting = false; openHistory(); loadCatalog(true); })
+            .catch(function (err) { state.submitting = false; render(); onError(err); });
+        });
+      };
       var save = document.getElementById('changepay-save');
       if (save) save.onclick = function () {
         if (state.submitting) return;
