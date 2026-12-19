@@ -127,7 +127,9 @@ function dashAccountsHtml(a) {
     return '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:14px;"><span>' + dashEsc(acc.name) + '</span>' +
       '<span style="font-weight:700;">' + dashMoney(acc.balance) + '</span></div>';
   }).join('');
-  return dashCard(dashLabel('Счета') + rows +
+  var head = '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' + dashLabel('Счета') +
+    '<a href="recon.html?v=' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : 1) + '" style="font-size:13px;font-weight:700;color:' + ACCENT + ';text-decoration:none;margin-top:-2px;">Сверить ›</a></div>';
+  return dashCard(head + rows +
     '<div style="display:flex;justify-content:space-between;padding-top:9px;margin-top:4px;border-top:1px solid oklch(0.93 0.004 250);font-size:15px;font-weight:800;">' +
     '<span>Итого</span><span>' + dashMoney(a.total) + '</span></div>');
 }

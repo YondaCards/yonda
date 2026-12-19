@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yonda — Сверка счетов</title>
+<link rel="stylesheet" href="styles.css?v=10">
+<style>
+  .recon-progress { display: flex; gap: 5px; padding: 0 20px; margin-top: 12px; }
+  .recon-progress span { flex: 1; height: 5px; border-radius: 3px; background: oklch(0.92 0.005 250); }
+  .recon-progress span.on { background: oklch(0.62 0.15 150); }
+  .recon-card { border: 1.5px solid oklch(0.92 0.005 250); border-radius: 14px; background: #fff; padding: 14px 16px; }
+  .recon-line { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; font-size: 14px; }
+  .recon-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .recon-pad button { padding: 16px 0; border-radius: 12px; border: none; background: oklch(0.96 0.004 250); font-size: 22px; font-weight: 600; color: oklch(0.2 0.01 250); }
+  .recon-pad button:active { background: oklch(0.9 0.01 250); }
+  .recon-actions { display: flex; gap: 10px; }
+  .recon-actions button { flex: 1; padding: 15px; border-radius: 13px; border: none; font-size: 15px; font-weight: 700; }
+  .recon-skip { background: oklch(0.95 0.004 250); color: oklch(0.3 0.01 250); }
+  .recon-ok { background: oklch(0.45 0.14 220); color: #fff; }
+  .recon-ok:disabled { opacity: 0.45; }
+</style>
+</head>
+<body>
+  <div id="app"></div>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="auth.js"></script>
+  <script src="api.js?v=13"></script>
+  <script>
+    // Сверка счетов: по очереди спрашиваем фактический остаток каждого счёта.
+    // answers[name]: число — сверено, null — пропущено, нет ключа — ещё не дошли.
+    var state = { accounts: null, idx: 0, answers: {}, input: '', screen: 'step', comment: '', submitting: false, result: null };
+    var GREEN = 'oklch(0.45 0.14 150)', RED = 'oklch(0.55 0.18 25)', MUTED = 'oklch(0.55 0.01 250)';
+
+    function money(n) { var v = Math.round(Number(n) || 0); return (v < 0 ? '−' : '') + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+    function signed(n) { return (n > 0 ? '+' : '−') + money(Math.abs(n)); }
+
+    function statusHtml(acc) {
+      var a = state.answers[acc.name];
+      if (a === null) return '<span style="color:' + MUTED + ';">пропущено</span>';
+      var diff = a - Math.round(acc.balance);
+      if (!diff) return '<span style="color:' + GREEN + ';font-weight:700;">✓ сошлось</span>';
+      return '<span style="color:' + RED + ';font-weight:700;">' + signed(diff) + '</span>';
+    }
+
+    function render() {
+      var app = document.getElementById('app');
+      if (!state.accounts) { app.innerHTML = '<div class="screen"><div class="spinner">Загружаем счета…</div></div>'; return; }
+      if (state.screen === 'summary') return renderSummary(app);
+      if (state.screen === 'done') return renderDone(app);
+      renderStep(app);
+    }
+
+    function header(title, right, backId) {
+      return '<div class="header" style="border-bottom:none;padding-bottom:4px;"><button class="back-btn" id="' + backId + '">' + backIcon() + '</button>' +
+        '<div class="title" style="flex:1;">' + title + '</div><div style="font-size:13px;color:' + MUTED + ';">' + (right || '') + '</div></div>';
+    }
+
+    function renderStep(app) {
+      var n = state.accounts.length, acc = state.accounts[state.idx];
+      var progress = '<div class="recon-progress">' + state.accounts.map(function (a, i) { return '<span class="' + (i < state.idx ? 'on' : '') + '"></span>'; }).join('') + '</div>';
+      var done = state.accounts.slice(0, state.idx);
+      var doneHtml = done.length ? '<div class="recon-card">' + done.map(function (a, i) {
+        return '<button class="recon-line" data-goto="' + i + '" style="width:100%;border:none;background:none;padding:5px 0;text-align:left;color:inherit;"><span>' + escapeHtml(a.name) + '</span>' + statusHtml(a) + '</button>';
+      }).join('') + '</div>' : '';
+      var shown = state.input === '' ? '0' : money(state.input);
+      var diffHint = '';
+      if (state.input !== '') {
+        var diff = Number(state.input) - Math.round(acc.balance);
+        diffHint = diff ? '<div style="font-size:13px;font-weight:700;color:' + RED + ';text-align:center;">' + (diff < 0 ? 'Не хватает ' + money(-diff) : 'Лишние ' + money(diff)) + '</div>'
+          : '<div style="font-size:13px;font-weight:700;color:' + GREEN + ';text-align:center;">Сходится</div>';
+      }
+      var keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'del'];
+      app.innerHTML = '<div class="screen">' + header('Сверка', (state.idx + 1) + ' из ' + n, 'step-back') + progress +
+        '<div style="flex:1;padding:14px 20px;display:flex;flex-direction:column;gap:12px;">' + doneHtml +
+          '<div class="recon-card">' +
+            '<div style="font-size:18px;font-weight:800;">' + escapeHtml(acc.name) + '</div>' +
+            '<div style="font-size:13.5px;color:' + MUTED + ';margin-top:4px;">По учёту ' + money(acc.balance) + '. Сколько сейчас?</div>' +
+            '<div style="font-size:38px;font-weight:800;text-align:center;margin:14px 0 2px;letter-spacing:-0.01em;">' + shown + '</div>' +
+            '<div style="font-size:12.5px;color:' + MUTED + ';text-align:center;">сум</div>' +
+          '</div>' + diffHint +
+          '<button id="use-balance" style="border:none;background:none;color:oklch(0.45 0.14 220);font-size:15px;font-weight:700;padding:4px;">Остаток ' + money(acc.balance) + '</button>' +
+          '<div class="recon-pad">' + keys.map(function (k) {
+            return '<button data-key="' + k + '">' + (k === 'del' ? '⌫' : k) + '</button>';
+          }).join('') + '</div>' +
+        '</div>' +
+        '<div class="footer"><div class="recon-actions"><button class="recon-skip" id="skip">Пропустить</button>' +
+          '<button class="recon-ok" id="confirm"' + (state.input === '' ? ' disabled' : '') + '>Сверить</button></div></div>' +
+      '</div>';
+
+      document.getElementById('step-back').onclick = function () {
+        if (state.idx === 0) { location.href = 'index.html?v=' + APP_VERSION; return; }
+        goTo(state.idx - 1);
+      };
+      document.querySelectorAll('[data-goto]').forEach(function (b) { b.onclick = function () { goTo(Number(b.getAttribute('data-goto'))); }; });
+      document.getElementById('use-balance').onclick = function () { state.input = String(Math.max(0, Math.round(acc.balance))); render(); };
+      document.querySelectorAll('[data-key]').forEach(function (b) {
+        b.onclick = function () {
+          var k = b.getAttribute('data-key');
+          if (k === 'del') state.input = state.input.slice(0, -1);
+          else if (state.input.length < 13) state.input = (state.input === '0' ? '' : state.input) + k;
+          if (/^0+$/.test(state.input) && state.input.length > 1) state.input = '0';
+          render();
+        };
+      });
+      document.getElementById('skip').onclick = function () { answer(null); };
+      document.getElementById('confirm').onclick = function () { if (state.input !== '') answer(Number(state.input)); };
+    }
+
+    function goTo(i) {
+      state.idx = i;
+      var a = state.answers[state.accounts[i].name];
+      state.input = typeof a === 'number' ? String(a) : '';
+      state.screen = 'step';
+      render();
+    }
+
+    function answer(value) {
+      state.answers[state.accounts[state.idx].name] = value;
+      if (state.idx + 1 < state.accounts.length) goTo(state.idx + 1);
+      else { state.screen = 'summary'; render(); }
+    }
+
+    function renderSummary(app) {
+      var diffs = state.accounts.filter(function (a) { var v = state.answers[a.name]; return typeof v === 'number' && v !== Math.round(a.balance); });
+      var rows = state.accounts.map(function (a, i) {
+        var v = state.answers[a.name];
+        return '<button class="recon-line" data-goto="' + i + '" style="width:100%;border:none;border-bottom:1px solid oklch(0.94 0.004 250);background:none;padding:11px 0;text-align:left;color:inherit;align-items:flex-start;">' +
+          '<span><span style="font-weight:600;">' + escapeHtml(a.name) + '</span>' +
+          (typeof v === 'number' && v !== Math.round(a.balance) ? '<br><span style="font-size:12px;color:' + MUTED + ';">учёт ' + money(a.balance) + ' → факт ' + money(v) + '</span>' : '') +
+          '</span>' + statusHtml(a) + '</button>';
+      }).join('');
+      app.innerHTML = '<div class="screen">' + header('Итог сверки', '', 'summary-back') +
+        '<div style="flex:1;padding:8px 20px;display:flex;flex-direction:column;gap:12px;">' +
+          '<div class="recon-card" style="padding-top:4px;padding-bottom:4px;">' + rows + '</div>' +
+          (diffs.length
+            ? '<div style="font-size:13px;color:' + MUTED + ';">Разница запишется доходом или расходом «Корректировка» — остатки станут как по факту, в P&L она не попадёт.</div>' +
+              '<label style="font-size:13px;font-weight:700;">Комментарий<input id="comment" type="text" placeholder="Например: не записал расход на такси" value="' + escapeAttr(state.comment) + '" style="display:block;width:100%;margin-top:6px;padding:12px;border-radius:10px;border:1.5px solid oklch(0.9 0.005 250);font-size:15px;box-sizing:border-box;"></label>'
+            : '<div style="font-size:13px;color:' + MUTED + ';">Расхождений нет — запишем только отчёт в Telegram.</div>') +
+        '</div>' +
+        '<div class="footer"><button class="primary-btn" id="save"' + (state.submitting ? ' disabled' : '') + '>' + (state.submitting ? 'Сохраняем…' : 'Сохранить') + '</button></div></div>';
+      document.getElementById('summary-back').onclick = function () { goTo(state.accounts.length - 1); };
+      document.querySelectorAll('[data-goto]').forEach(function (b) { b.onclick = function () { goTo(Number(b.getAttribute('data-goto'))); }; });
+      var c = document.getElementById('comment');
+      if (c) c.oninput = function () { state.comment = c.value; };
+      document.getElementById('save').onclick = save;
+    }
+
+    function save() {
+      if (state.submitting) return;
+      state.submitting = true;
+      render();
+      var items = state.accounts.map(function (a) { return { account: a.name, actual: state.answers[a.name] }; });
+      apiPost('submitRecon', { items: items, comment: state.comment })
+        .then(function (res) {
+          state.submitting = false; state.result = res; state.screen = 'done';
+          try { localStorage.removeItem('yonda_dashboard_v1'); } catch (e) {}
+          render();
+        })
+        .catch(function (err) { state.submitting = false; render(); onError(err); });
+    }
+
+    function renderDone(app) {
+      var r = state.result || { entries: [], written: 0 };
+      var rows = (r.entries || []).map(function (e) {
+        var st = e.skipped ? '<span style="color:' + MUTED + ';">пропущено</span>'
+          : !e.diff ? '<span style="color:' + GREEN + ';font-weight:700;">✓ сошлось</span>'
+          : '<span style="color:' + RED + ';font-weight:700;">' + signed(e.diff) + '</span>';
+        return '<div class="recon-line"><span>' + escapeHtml(e.account) + '</span>' + st + '</div>';
+      }).join('');
+      app.innerHTML = '<div class="screen"><div style="flex:1;padding:40px 20px;display:flex;flex-direction:column;gap:16px;align-items:stretch;">' +
+        '<div style="text-align:center;font-size:40px;">✓</div>' +
+        '<div style="text-align:center;font-size:19px;font-weight:800;">Сверка сохранена</div>' +
+        '<div style="text-align:center;font-size:13.5px;color:' + MUTED + ';">' + (r.written ? 'Записано корректировок: ' + r.written + '. Остатки обновятся через пару секунд.' : 'Все сверенные счета сошлись.') + '</div>' +
+        '<div class="recon-card">' + rows + '</div></div>' +
+        '<div class="footer"><a class="primary-btn" style="display:block;text-align:center;text-decoration:none;box-sizing:border-box;" href="index.html?v=' + APP_VERSION + '">На главную</a></div></div>';
+    }
+
+    function loadAccounts() {
+      apiGet('getReconAccounts').then(function (list) {
+        state.accounts = list;
+        if (!list.length) { document.getElementById('app').innerHTML = '<div class="screen"><div class="spinner">В листе «Счета» нет счетов</div></div>'; return; }
+        goTo(0);
+      }).catch(onError);
+    }
+
+    function onError(err) {
+      if (isTokenAuthError(err)) {
+        if (!isTelegramMiniApp()) alert('Сессия истекла — войдите заново.');
+        signOut();
+        return;
+      }
+      alert('Ошибка: ' + (err && err.message ? err.message : err));
+    }
+
+    function escapeHtml(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+    function escapeAttr(s) { return escapeHtml(s).replace(/"/g, '&quot;'); }
+    function backIcon() { return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"></path></svg>'; }
+
+    function renderSignedOut() {
+      document.getElementById('app').innerHTML = '<div class="signin-wrap"><div style="font-size:16px;font-weight:700;">Войдите, чтобы продолжить</div><div id="signin-button"></div></div>';
+    }
+
+    function onSignedIn() { render(); loadAccounts(); }
+
+    renderSignedOut();
+  </script>
+  <script src="https://accounts.google.com/gsi/client" async onload="initAuth(onSignedIn)" onerror="initAuth(onSignedIn)"></script>
+</body>
+</html>
