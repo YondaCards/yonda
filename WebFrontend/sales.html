@@ -52,6 +52,8 @@
       if (state.screen === 'checkout') { app.innerHTML = renderCheckout(); bindCheckout(); return; }
       if (state.screen === 'confirm') { app.innerHTML = renderConfirm(); bindConfirm(); return; }
       if (state.screen === 'salelocation') { app.innerHTML = renderSaleLocation(); bindSaleLocation(); return; }
+      if (state.screen === 'history') { app.innerHTML = renderHistory(); bindHistory(); return; }
+      if (state.screen === 'changepay') { app.innerHTML = renderChangePay(); bindChangePay(); return; }
     }
 
     function saleLocationLabel() {
@@ -65,7 +67,7 @@
       var style = isMain
         ? 'border:1px solid oklch(0.88 0.005 250);background:white;color:oklch(0.45 0.01 250);'
         : 'border:1px solid oklch(0.62 0.17 55);background:oklch(0.95 0.06 75);color:oklch(0.4 0.12 55);';
-      return '<button id="sale-location" style="margin-top:4px;padding:5px 10px;border-radius:14px;font-size:12.5px;font-weight:700;' + style + '">Склад: ' + escapeHtml(saleLocationLabel()) + ' ▾</button>';
+      return '<button id="sale-location" style="margin-top:4px;white-space:nowrap;padding:5px 10px;border-radius:14px;font-size:12.5px;font-weight:700;' + style + '">Склад: ' + escapeHtml(saleLocationLabel()) + ' ▾</button>';
     }
 
     function openSaleLocation() {
@@ -203,7 +205,8 @@
 
       return '' +
         '<div class="screen">' +
-          '<div class="header"><div><div class="title">Продажа</div>' + renderSaleLocationChip() + '</div></div>' +
+          '<div class="header" style="justify-content:space-between;"><div style="min-width:0;"><div class="title">Продажа</div>' + renderSaleLocationChip() + '</div>' +
+            '<button id="open-history" style="flex-shrink:0;white-space:nowrap;padding:7px 12px;border-radius:9px;border:1px solid oklch(0.88 0.005 250);background:white;font-size:13px;font-weight:600;">История</button></div>' +
           '<div style="padding:10px 20px 0;"><input class="name-input" style="width:100%;" type="text" placeholder="Поиск товара" id="search-input" value="' + escapeAttr(state.search) + '"></div>' +
           '<div class="list" style="flex:0 1 auto;max-height:38vh;">' + (catalogRows || '<div class="spinner">Ничего не найдено</div>') + '</div>' +
           '<div class="list" style="border-top:1px solid oklch(0.92 0.005 250);">' +
@@ -238,6 +241,8 @@
     function bindCatalog() {
       var locationChip = document.getElementById('sale-location');
       if (locationChip) locationChip.onclick = openSaleLocation; // пока каталог грузится, плашки нет
+      var historyBtn = document.getElementById('open-history');
+      if (historyBtn) historyBtn.onclick = openHistory;
       var search = document.getElementById('search-input');
       if (search) search.oninput = function () { state.search = search.value; render(); };
       bindGroupToggles(state.open, render);
@@ -420,6 +425,107 @@
           render();
           onError(err);
         });
+    }
+
+    // ── Последние продажи: исправление способа оплаты ──
+    // Payme/Click доход записывает бот, поэтому при смене на них доход кассы
+    // убирается, а при смене с них — дописывается (сервер: changeSalePayment).
+    var BOT_PAYMENTS = ['payme', 'click'];
+    function isBotPayment(t) { return BOT_PAYMENTS.indexOf(String(t || '').trim().toLowerCase()) !== -1; }
+
+    function openHistory() {
+      state.screen = 'history';
+      state.history = null;
+      state.historyError = null;
+      render();
+      if (state.paymentTypes === null) loadPaymentTypes();
+      apiGet('getRecentSales', {}).then(function (sales) { state.history = sales; render(); })
+        .catch(function (err) { state.historyError = err && err.message ? err.message : String(err); render(); });
+    }
+
+    function saleTimeLabel(ms) {
+      var d = new Date(ms);
+      var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+      return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    function renderHistory() {
+      var header = '<div class="header"><button class="back-btn" id="history-back">' + backIcon() + '</button><div><div class="title">Последние продажи</div><div class="subtitle">За 30 дней · нажмите, чтобы изменить оплату</div></div></div>';
+      var body;
+      if (state.historyError) body = '<div class="spinner">Не удалось загрузить: ' + escapeHtml(state.historyError) + '</div>';
+      else if (state.history === null) body = '<div class="spinner">Загрузка…</div>';
+      else if (!state.history.length) body = '<div class="spinner">Продаж за 30 дней нет</div>';
+      else body = state.history.map(function (s) {
+        return '<button class="row cart-pick" data-sale="' + escapeAttr(s.id) + '" style="align-items:flex-start;gap:10px;">' +
+          '<div style="flex:1;min-width:0;text-align:left;">' +
+            '<div style="font-size:12px;color:oklch(0.55 0.01 250);">' + saleTimeLabel(s.time) + (s.location ? ' · ' + escapeHtml(s.location) : '') + '</div>' +
+            '<div class="row-name" style="white-space:normal;">' + escapeHtml(s.items || '—') + '</div>' +
+          '</div>' +
+          '<div style="text-align:right;flex-shrink:0;">' +
+            '<div style="font-size:14px;font-weight:700;">' + fmtSum(s.amount) + '</div>' +
+            '<div style="font-size:12px;font-weight:600;color:oklch(0.45 0.14 220);">' + escapeHtml(s.paymentType) + (s.changed ? ' <span style="color:oklch(0.55 0.01 250);font-weight:500;">(изм.)</span>' : '') + '</div>' +
+          '</div></button>';
+      }).join('');
+      return '<div class="screen">' + header + '<div class="list">' + body + '</div></div>';
+    }
+
+    function bindHistory() {
+      document.getElementById('history-back').onclick = function () { state.screen = 'catalog'; render(); };
+      document.querySelectorAll('[data-sale]').forEach(function (btn) {
+        btn.onclick = function () {
+          var id = btn.getAttribute('data-sale');
+          state.editSale = state.history.filter(function (s) { return s.id === id; })[0];
+          state.newPayment = state.editSale.paymentType;
+          state.screen = 'changepay';
+          render();
+        };
+      });
+    }
+
+    function changePayHint(from, to) {
+      if (!to || from === to) return '';
+      if (!isBotPayment(from) && isBotPayment(to)) return 'Доход этой продажи запишет бот ' + to + ' (вместе с комиссией) — запись дохода кассы будет удалена.';
+      if (isBotPayment(from) && !isBotPayment(to)) return 'Бот ' + from + ' этот платёж не записывал — доход будет записан на «' + to + '».';
+      if (isBotPayment(from) && isBotPayment(to)) return 'Доход записывают боты — в учёте денег ничего не изменится.';
+      return 'Доход перейдёт с «' + from + '» на «' + to + '».';
+    }
+
+    function renderChangePay() {
+      var s = state.editSale;
+      var chips = state.paymentTypes === null ? '<div class="spinner">Загрузка…</div>' :
+        '<div class="chip-row">' + state.paymentTypes.map(function (p) {
+          return '<button class="chip' + (state.newPayment === p.type ? ' selected' : '') + '" data-newpay="' + escapeAttr(p.type) + '">' + escapeHtml(p.type) + '</button>';
+        }).join('') + '</div>';
+      var hint = changePayHint(s.paymentType, state.newPayment);
+      return '<div class="screen">' +
+        '<div class="header"><button class="back-btn" id="changepay-back">' + backIcon() + '</button><div class="title">Изменить оплату</div></div>' +
+        '<div class="list" style="gap:12px;padding:16px 20px;">' +
+          '<div><div style="font-size:12px;color:oklch(0.55 0.01 250);">' + saleTimeLabel(s.time) + '</div>' +
+          '<div style="font-size:14px;font-weight:600;">' + escapeHtml(s.items || '—') + '</div>' +
+          '<div style="font-size:18px;font-weight:800;margin-top:4px;">' + fmtSum(s.amount) + '</div>' +
+          '<div style="font-size:13px;margin-top:2px;">Сейчас: <b>' + escapeHtml(s.paymentType) + '</b></div></div>' +
+          '<div style="font-size:13px;font-weight:700;">Как оплатили на самом деле</div>' + chips +
+          (hint ? '<div style="font-size:13px;padding:10px 12px;border-radius:10px;background:oklch(0.96 0.03 220);">' + escapeHtml(hint) + '</div>' : '') +
+          '<div style="font-size:12px;color:oklch(0.55 0.01 250);">Товар не меняется — он уже списан.</div>' +
+        '</div>' +
+        '<div class="footer"><button class="primary-btn" id="changepay-save"' + (!state.newPayment || state.newPayment === s.paymentType || state.submitting ? ' disabled' : '') + '>' + (state.submitting ? 'Сохраняем…' : 'Сохранить') + '</button></div>' +
+      '</div>';
+    }
+
+    function bindChangePay() {
+      document.getElementById('changepay-back').onclick = function () { state.screen = 'history'; render(); };
+      document.querySelectorAll('[data-newpay]').forEach(function (btn) {
+        btn.onclick = function () { state.newPayment = btn.getAttribute('data-newpay'); render(); };
+      });
+      var save = document.getElementById('changepay-save');
+      if (save) save.onclick = function () {
+        if (state.submitting) return;
+        state.submitting = true;
+        render();
+        apiPost('changeSalePayment', { saleId: state.editSale.id, paymentType: state.newPayment })
+          .then(function () { state.submitting = false; openHistory(); })
+          .catch(function (err) { state.submitting = false; render(); onError(err); });
+      };
     }
 
     function renderConfirm() {
