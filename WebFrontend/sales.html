@@ -397,7 +397,7 @@
     function loadPaymentTypes() {
       state.paymentTypesError = null;
       render();
-      apiGetCached('getPaymentTypes', {}, 'yonda_ref_paymentTypes')
+      apiGetCached('getPaymentTypes', { purpose: 'sale' }, 'yonda_ref_paymentTypes_sale')
         .then(function (types) { state.paymentTypes = types; render(); })
         .catch(function (err) {
           if (isTokenAuthError(err)) { onError(err); return; }
