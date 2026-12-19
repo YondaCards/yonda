@@ -53,3 +53,39 @@ input::placeholder { color: oklch(0.72 0.005 250); }
 .tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; font-size: 11px; font-weight: 600; color: oklch(0.6 0.01 250); }
 .tab.on { color: oklch(0.45 0.14 220); font-weight: 800; }
 .dock-actions + .tabbar { border-top: none; }
+
+/* ── Касса (sales.html): список с −/+ в строке, полоса корзины, чек-шторка ── */
+.sale-screen { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; position: relative; }
+.sale-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
+.sale-chips { display: flex; gap: 6px; overflow-x: auto; padding: 0 20px 8px; scrollbar-width: none; flex-shrink: 0; }
+.sale-chips::-webkit-scrollbar { display: none; }
+.sale-chip { flex-shrink: 0; padding: 7px 13px; border-radius: 99px; border: 1.5px solid oklch(0.9 0.005 250); background: white; font-size: 13px; font-weight: 700; color: oklch(0.25 0.01 250); }
+.sale-chip.on { background: oklch(0.45 0.14 220); border-color: oklch(0.45 0.14 220); color: white; }
+.sale-chip.sub { padding: 5px 11px; font-size: 12px; }
+.sale-chip.sub.on { background: oklch(0.94 0.03 220); border-color: oklch(0.45 0.14 220); color: oklch(0.45 0.14 220); }
+.sale-cat { padding: 16px 20px 6px; font-size: 12.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; border-top: 1px solid oklch(0.92 0.005 250); }
+.sale-cat:first-child { border-top: none; }
+.sale-ser { padding: 7px 20px; font-size: 12px; font-weight: 700; color: oklch(0.55 0.01 250); background: oklch(0.965 0.004 250); }
+.sale-item { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-bottom: 1px solid oklch(0.94 0.004 250); }
+.sale-item.in { background: oklch(0.95 0.03 220); }
+.sale-add { width: 40px; height: 40px; flex-shrink: 0; border-radius: 11px; border: 1.5px solid oklch(0.88 0.005 250); background: white; font-size: 22px; font-weight: 600; color: oklch(0.45 0.14 220); line-height: 1; }
+.sale-stepper { display: flex; align-items: center; gap: 2px; flex-shrink: 0; background: oklch(0.93 0.035 220); border-radius: 11px; padding: 2px; }
+.sale-stepper button { width: 36px; height: 36px; border: none; border-radius: 9px; background: transparent; font-size: 20px; font-weight: 700; color: oklch(0.45 0.14 220); line-height: 1; }
+.sale-stepper span { min-width: 22px; text-align: center; font-size: 15px; font-weight: 800; color: oklch(0.45 0.14 220); }
+.sale-cartbar { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border: none; border-radius: 14px; background: oklch(0.45 0.14 220); color: white; font-size: 15px; font-weight: 800; }
+.sale-hint { padding: 13px 16px; border-radius: 14px; background: oklch(0.965 0.004 250); color: oklch(0.55 0.01 250); font-size: 13.5px; font-weight: 600; text-align: center; }
+.sale-sheet-bg { position: absolute; inset: 0; background: oklch(0.2 0.01 250 / 0.35); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; }
+.sale-sheet-bg.open { opacity: 1; pointer-events: auto; }
+.sale-sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 88%; display: flex; flex-direction: column; gap: 8px; background: white; border-radius: 20px 20px 0 0; padding: 8px 20px calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateY(105%); transition: transform .25s; z-index: 21; box-shadow: 0 -6px 24px oklch(0.2 0.01 250 / 0.12); }
+.sale-sheet.open { transform: none; }
+.sale-grab { width: 40px; height: 5px; border-radius: 3px; background: oklch(0.9 0.005 250); margin: 0 auto 4px; flex-shrink: 0; }
+.sale-line { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid oklch(0.94 0.004 250); }
+.sale-price { display: block; margin-top: 3px; border: none; background: none; padding: 2px 0; font-size: 12.5px; color: oklch(0.55 0.01 250); font-weight: 600; text-align: left; font-family: inherit; }
+.sale-price b { color: oklch(0.2 0.01 250); border-bottom: 1px dashed oklch(0.7 0.01 250); }
+.sale-total { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: oklch(0.55 0.01 250); flex-shrink: 0; }
+.sale-pay { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; flex-shrink: 0; }
+.sale-pay button { padding: 12px 4px; border-radius: 11px; border: 1.5px solid oklch(0.9 0.005 250); background: white; font-size: 13px; font-weight: 700; color: oklch(0.25 0.01 250); }
+.sale-pay button.on { background: oklch(0.45 0.14 220); border-color: oklch(0.45 0.14 220); color: white; }
+.sale-sheet .primary-btn { flex-shrink: 0; }
+.sale-sheet .primary-btn:disabled { opacity: 0.45; }
+.sale-toast { position: absolute; left: 16px; right: 16px; top: 12px; z-index: 30; padding: 12px 14px; border-radius: 12px; background: oklch(0.3 0.06 150); color: white; font-size: 13.5px; font-weight: 600; box-shadow: 0 6px 20px oklch(0.2 0.01 250 / 0.2); }

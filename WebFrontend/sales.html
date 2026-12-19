@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yonda — Продажа</title>
-<link rel="stylesheet" href="styles.css?v=10">
+<link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body>
   <div id="app"></div>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
-  <script src="api.js?v=13"></script>
+  <script src="api.js?v=14"></script>
   <script src="trip.js?v=4"></script>
   <script src="catalog.js?v=4"></script>
+  <script src="salelist.js?v=1"></script>
   <script>
     // Любая ошибка скрипта — на экран, а не вечная «Загрузка…».
     window.addEventListener('error', function (e) {
@@ -43,14 +44,27 @@
       pickLoc: null,
       pickTrip: '',
       tripNames: null,
-      open: {} // раскрытые группы «Категория → Серия»
+      cat: '',          // чип категории ('' — все)
+      ser: '',          // чип серии внутри категории
+      sheet: false,     // открыт ли чек-шторка
+      toast: null,
+      listScroll: 0
     };
 
     function render() {
       var app = document.getElementById('app');
-      if (state.screen === 'catalog') { app.innerHTML = renderCatalog(); bindCatalog(); return; }
-      if (state.screen === 'checkout') { app.innerHTML = renderCheckout(); bindCheckout(); return; }
-      if (state.screen === 'confirm') { app.innerHTML = renderConfirm(); bindConfirm(); return; }
+      if (state.screen === 'catalog') {
+        // Перерисовка не должна сбрасывать прокрутку списка и чека.
+        var list = document.getElementById('sale-list'), lines = document.getElementById('check-lines');
+        if (list) state.listScroll = list.scrollTop;
+        var linesTop = lines ? lines.scrollTop : 0;
+        app.innerHTML = renderCatalog();
+        var list2 = document.getElementById('sale-list'), lines2 = document.getElementById('check-lines');
+        if (list2) list2.scrollTop = state.listScroll || 0;
+        if (lines2) lines2.scrollTop = linesTop;
+        bindCatalog();
+        return;
+      }
       if (state.screen === 'salelocation') { app.innerHTML = renderSaleLocation(); bindSaleLocation(); return; }
       if (state.screen === 'history') { app.innerHTML = renderHistory(); bindHistory(); return; }
       if (state.screen === 'changepay') { app.innerHTML = renderChangePay(); bindChangePay(); return; }
@@ -131,7 +145,7 @@
     }
 
     // What actually goes to the server: the honest per-line sum, unless the
-    // cashier corrected the whole order's total (see renderTotalRow/bindCatalog) —
+    // cashier corrected the whole order's total (чек-шторка: «Итого за чек») —
     // in which case that corrected number is used as-is, with no attempt to
     // redistribute it back across individual lines.
     function effectiveTotal() {
@@ -141,101 +155,138 @@
 
     function fmtSum(n) { return Math.round(n).toLocaleString('ru-RU') + ' сум'; }
 
+    // ── Касса: список товаров с −/+ в строке, полоса корзины и чек-шторка ──
+    var MUTED_C = 'oklch(0.55 0.01 250)', ACCENT_C = 'oklch(0.45 0.14 220)', RED_C = 'oklch(0.55 0.18 25)';
+
+    function cartLineFor(name) { return state.cart.filter(function (c) { return c.name === name && !c.isCustom; })[0]; }
+    function cartCount() { return state.cart.reduce(function (n, i) { return n + Number(i.qty); }, 0); }
+    function catalogItem(name) { return state.catalog ? state.catalog.filter(function (c) { return c.name === name; })[0] : null; }
+    function goesNegative(line) { var c = !line.isCustom && catalogItem(line.name); return !!c && Number(c.current) - line.qty < 0; }
+    // Любое изменение состава сбрасывает свою сумму чека — чтобы не продать новый состав по старой сумме.
+    function cartChanged() { state.totalOverride = null; state.editingTotal = false; }
+
+    function addToCart(name, price) {
+      var line = cartLineFor(name);
+      if (line) line.qty += 1;
+      else state.cart.push({ id: 'i' + Date.now() + Math.floor(Math.random() * 1000), name: name, qty: 1, price: price, isCustom: false, priceEdited: false });
+      cartChanged();
+    }
+    function changeQty(id, d) {
+      var line = state.cart.filter(function (i) { return i.id === id; })[0];
+      if (!line) return;
+      if (line.qty + d <= 0) state.cart = state.cart.filter(function (i) { return i.id !== id; });
+      else line.qty += d;
+      cartChanged();
+      if (!state.cart.length) state.sheet = false;
+    }
+
+    function stockText(it) {
+      var n = Number(it.current) || 0;
+      if (n < 0) return '<span style="color:' + RED_C + ';">в минусе ' + (-n) + '</span>';
+      if (n === 0) return '<span style="color:' + RED_C + ';">нет на складе</span>';
+      if (n <= 3) return '<span style="color:' + RED_C + ';">осталось ' + n + '</span>';
+      return 'есть ' + n;
+    }
+    function stepperHtml(id) {
+      var line = state.cart.filter(function (i) { return i.id === id; })[0];
+      return '<div class="sale-stepper"><button data-qty-dec="' + id + '" aria-label="Меньше">−</button><span>' + line.qty + '</span><button data-qty-inc="' + id + '" aria-label="Больше">+</button></div>';
+    }
+
     function renderCatalog() {
       if (state.catalog === null) {
         return '<div class="screen"><div class="header"><div class="title">Продажа</div></div><div class="spinner" style="flex:1;">Загрузка…</div>' + bottomDockHtml('sales') + '</div>';
       }
-      var q = state.search.trim().toLowerCase();
-      var visible = sortByStock(state.catalog.filter(function (item) {
-        return !q || item.name.toLowerCase().indexOf(q) !== -1;
-      }));
-      function catalogRow(item) {
-        // В группе серии — короткое имя («Один»), в поиске — полное.
-        var label = q ? item.name : (item.displayName || item.name);
-        return '<button class="row cart-pick" data-add="' + escapeAttr(item.name) + '" data-price="' + escapeAttr(String(item.price || 0)) + '">' +
-          '<div style="flex:1;"><div class="row-name">' + escapeHtml(label) + '</div>' +
-          '<div class="row-stock">Остаток: ' + escapeHtml(String(item.current)) + '</div></div>' +
-          '<div style="font-size:14px;font-weight:700;">' + fmtSum(Number(item.price) || 0) + '</div>' +
-        '</button>';
-      }
-      function inCart(item) { return state.cart.some(function (c) { return c.name === item.name && !c.isCustom; }); }
-      // Поиск — плоским списком, без групп: найденное видно сразу.
-      var catalogRows = q ? visible.map(catalogRow).join('') : renderGroupedItems(visible, catalogRow, inCart, state.open, 'в корзине');
+      var cats = saleCategories(state.catalog);
+      var seriesByCat = saleVisibleSeries(state.catalog);
+      var chips = '<div class="sale-chips">' + [''].concat(cats).map(function (c) {
+        return '<button class="sale-chip' + (state.cat === c ? ' on' : '') + '" data-cat="' + escapeAttr(c) + '">' + escapeHtml(c ? (SALE_CAT_SHORT[c] || c) : 'Все') + '</button>';
+      }).join('') + '</div>';
+      var sers = state.cat && !state.search.trim() ? (seriesByCat[state.cat] || []) : [];
+      if (sers.length) chips += '<div class="sale-chips" style="padding-top:0;">' + [''].concat(sers).map(function (s) {
+        return '<button class="sale-chip sub' + (state.ser === s ? ' on' : '') + '" data-ser="' + escapeAttr(s) + '">' + escapeHtml(s || 'Все серии') + '</button>';
+      }).join('') + '</div>';
 
-      var cartRows = state.cart.map(function (item) {
-        var lineTotal = Math.round(Number(item.price) * Number(item.qty));
-        var priceBlock;
-        if (state.editingPriceId === item.id) {
-          priceBlock = '<input class="price-edit-input" type="number" inputmode="decimal" id="price-input-' + item.id + '" value="' + lineTotal + '">';
-        } else {
-          priceBlock = '<button class="price-btn" data-edit-price="' + item.id + '">' + fmtSum(lineTotal) +
-            (item.qty > 1 ? ' <span style="font-weight:600;">(' + fmtSum(item.price) + '/шт)</span>' : '') +
-            (item.priceEdited ? ' <span class="badge-edited">изменено</span>' : '') + '</button>';
-        }
-        var catalogEntry = !item.isCustom && state.catalog ? state.catalog.filter(function (c) { return c.name === item.name; })[0] : null;
-        var wouldGoNegative = catalogEntry && (catalogEntry.current - item.qty < 0);
-        return '<div class="row">' +
-          '<div style="flex:1;min-width:0;">' +
-            '<div class="cart-name-line"><span class="row-name">' + escapeHtml(item.name) + '</span>' +
-            (item.isCustom ? '<span class="badge-service">услуга</span>' : '') +
-            (wouldGoNegative ? '<span class="badge-warn">уйдёт в минус</span>' : '') + '</div>' +
-            priceBlock +
-          '</div>' +
-          '<div class="qty-stepper">' +
-            '<button class="qty-btn" data-qty-dec="' + item.id + '">−</button>' +
-            '<span class="qty-value">' + item.qty + '</span>' +
-            '<button class="qty-btn" data-qty-inc="' + item.id + '">+</button>' +
-          '</div>' +
-          '<button class="remove-btn" data-remove="' + item.id + '">' + removeIcon() + '</button>' +
+      var rows = buildSaleRows(state.catalog, { q: state.search, cat: state.cat, ser: state.ser }).map(function (r) {
+        if (r.kind === 'cat') return '<div class="sale-cat">' + escapeHtml(r.name) + '</div>';
+        if (r.kind === 'ser') return '<div class="sale-ser">' + escapeHtml(r.name) + ' · ' + r.count + '</div>';
+        var it = r.item, line = cartLineFor(it.name);
+        var neg = line && Number(it.current) - line.qty < 0;
+        return '<div class="sale-item' + (line ? ' in' : '') + '"><div style="flex:1;min-width:0;">' +
+            '<div class="row-name">' + escapeHtml(r.label) + '</div>' +
+            '<div class="row-stock">' + escapeHtml(moneyText(it.price || 0)) + ' · ' + stockText(it) + (neg ? ' · <span style="color:' + RED_C + ';font-weight:700;">уйдёт в минус</span>' : '') + '</div></div>' +
+          (line ? stepperHtml(line.id) : '<button class="sale-add" data-add="' + escapeAttr(it.name) + '" data-price="' + escapeAttr(String(it.price || 0)) + '" aria-label="Добавить">+</button>') +
         '</div>';
       }).join('');
 
-      var serviceForm = state.addingService ? (
-        '<div class="service-form">' +
-          '<div class="service-form-row">' +
-            '<input class="service-input" id="service-name" placeholder="Название услуги">' +
-            '<input class="service-input" id="service-price" placeholder="Сумма" type="number" inputmode="decimal" style="max-width:110px;">' +
-          '</div>' +
-          '<div class="service-form-actions">' +
-            '<button class="btn-ghost" id="service-cancel">Отмена</button>' +
-            '<button class="btn-accent-sm" id="service-save">Добавить</button>' +
-          '</div>' +
-        '</div>'
-      ) : '';
+      var n = cartCount();
+      var bar = state.cart.length
+        ? '<button class="sale-cartbar" id="open-check"><span>' + n + ' шт · ' + moneyText(effectiveTotal()) + '</span><span>Чек ›</span></button>'
+        : '<div class="sale-hint">Нажмите «+» у товара</div>';
 
       return '' +
-        '<div class="screen">' +
-          '<div class="header" style="justify-content:space-between;"><div style="min-width:0;"><div class="title">Продажа</div>' + renderSaleLocationChip() + '</div>' +
+        '<div class="screen sale-screen">' +
+          '<div class="header" style="justify-content:space-between;border-bottom:none;padding-bottom:8px;"><div style="min-width:0;"><div class="title">Продажа</div>' + renderSaleLocationChip() + '</div>' +
             '<button id="open-history" style="flex-shrink:0;white-space:nowrap;padding:7px 12px;border-radius:9px;border:1px solid oklch(0.88 0.005 250);background:white;font-size:13px;font-weight:600;">История</button></div>' +
-          '<div style="padding:10px 20px 0;"><input class="name-input" style="width:100%;" type="text" placeholder="Поиск товара" id="search-input" value="' + escapeAttr(state.search) + '"></div>' +
-          '<div class="list" style="flex:0 1 auto;max-height:38vh;">' + (catalogRows || '<div class="spinner">Ничего не найдено</div>') + '</div>' +
-          '<div class="list" style="border-top:1px solid oklch(0.92 0.005 250);">' +
-            cartRows +
-            serviceForm +
-            (!state.addingService ? '<button class="add-row-btn" id="add-service">' + plusIcon() + ' Добавить услугу</button>' : '') +
-          '</div>' +
-          bottomDockHtml('sales', renderTotalRow() +
-            '<button class="primary-btn" id="go-checkout"' + (state.cart.length === 0 ? ' disabled' : '') + '>Оформить продажу</button>') +
+          '<div style="padding:0 20px 8px;"><input class="name-input" style="width:100%;" type="text" placeholder="Поиск товара" id="search-input" value="' + escapeAttr(state.search) + '"></div>' +
+          chips +
+          '<div id="sale-list" class="sale-list">' + (rows || '<div class="spinner">Ничего не найдено</div>') + '</div>' +
+          bottomDockHtml('sales', bar) +
+          renderCheckSheet() +
+          (state.toast ? '<div class="sale-toast" id="sale-toast">' + escapeHtml(state.toast) + '</div>' : '') +
         '</div>';
     }
 
-    function renderTotalRow() {
-      var subtotal = cartTotal();
-      var hasOverride = state.totalOverride !== null && state.totalOverride !== subtotal;
-      if (state.editingTotal) {
-        return '<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;">' +
-          '<div style="font-size:13px;color:oklch(0.55 0.01 250);">Итого</div>' +
-          '<input class="total-edit-input" type="number" inputmode="decimal" id="total-input" value="' + (hasOverride ? state.totalOverride : subtotal) + '">' +
+    function renderCheckSheet() {
+      if (!state.cart.length) return '';
+      var lines = state.cart.map(function (item) {
+        var lineTotal = Math.round(Number(item.price) * Number(item.qty));
+        var price;
+        if (state.editingPriceId === item.id) {
+          price = '<div style="display:flex;gap:6px;align-items:center;margin-top:4px;"><input class="price-edit-input" type="text" inputmode="numeric" data-money id="price-input" value="' + moneyText(lineTotal) + '"><button class="btn-accent-sm" id="price-ok" style="padding:7px 12px;">OK</button></div>';
+        } else {
+          price = '<button class="sale-price" data-edit-price="' + item.id + '"><b>' + moneyText(lineTotal) + '</b>' +
+            (item.qty > 1 ? ' (' + moneyText(item.price) + '/шт)' : '') + ' ✎' +
+            (item.priceEdited ? ' <span class="badge-edited">своя цена</span>' : '') + '</button>';
+        }
+        return '<div class="sale-line"><div style="flex:1;min-width:0;">' +
+            '<div class="cart-name-line"><span class="row-name" style="font-size:14.5px;">' + escapeHtml(item.name) + '</span>' +
+            (item.isCustom ? '<span class="badge-service">услуга</span>' : '') +
+            (goesNegative(item) ? '<span class="badge-warn">уйдёт в минус</span>' : '') + '</div>' + price +
+          '</div>' +
+          (item.isCustom ? '<button class="remove-btn" data-remove="' + item.id + '" aria-label="Убрать">' + removeIcon() + '</button>' : stepperHtml(item.id)) +
         '</div>';
-      }
-      return '<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;">' +
-        '<div style="font-size:13px;color:oklch(0.55 0.01 250);">Итого</div>' +
-        '<div style="display:flex;align-items:baseline;gap:8px;">' +
-          (hasOverride ? '<span style="font-size:12px;font-weight:700;color:oklch(0.55 0.01 250);text-decoration:line-through;">' + fmtSum(subtotal) + '</span>' : '') +
-          '<button class="price-btn" id="edit-total" style="font-size:19px;font-weight:800;color:inherit;">' + fmtSum(hasOverride ? state.totalOverride : subtotal) + '</button>' +
-          (hasOverride ? ' <span class="badge-edited">изменено</span>' : '') +
-        '</div>' +
-      '</div>';
+      }).join('');
+      var service = state.addingService
+        ? '<div class="service-form"><div class="service-form-row"><input class="service-input" id="service-name" placeholder="Название (гравировка…)">' +
+            '<input class="service-input" id="service-price" placeholder="Сумма" type="text" inputmode="numeric" data-money style="max-width:120px;"></div>' +
+            '<div class="service-form-actions"><button class="btn-ghost" id="service-cancel">Отмена</button><button class="btn-accent-sm" id="service-save">Добавить</button></div></div>'
+        : '<button class="add-row-btn" id="add-service" style="padding:12px 0;">' + plusIcon() + ' Услуга</button>';
+
+      var subtotal = cartTotal(), total = effectiveTotal(), over = total !== subtotal;
+      var totalBlock = state.editingTotal
+        ? '<div class="sale-total"><span>Итого за чек</span><span style="display:flex;gap:6px;"><input class="total-edit-input" type="text" inputmode="numeric" data-money id="total-input" value="' + moneyText(total) + '"><button class="btn-accent-sm" id="total-ok">OK</button></span></div>' +
+          '<div style="font-size:12px;color:' + MUTED_C + ';text-align:right;">По ценам: ' + moneyText(subtotal) + '</div>'
+        : '<div class="sale-total"><span>Итого за чек</span><button class="sale-price" id="edit-total" style="font-size:20px;color:inherit;">' +
+            (over ? '<s style="font-size:12.5px;color:' + MUTED_C + ';font-weight:600;margin-right:6px;">' + moneyText(subtotal) + '</s>' : '') +
+            '<b>' + moneyText(total) + ' сум</b> <span style="font-size:14px;color:' + MUTED_C + ';">✎</span></button></div>' +
+          (over ? '<div style="display:flex;justify-content:flex-end;gap:8px;align-items:center;font-size:12px;"><span class="badge-edited">' + (total < subtotal ? 'скидка ' + moneyText(subtotal - total) : 'наценка ' + moneyText(total - subtotal)) + '</span><button class="btn-ghost" id="total-reset" style="padding:4px 6px;color:' + ACCENT_C + ';">вернуть</button></div>' : '');
+
+      var pay;
+      if (state.paymentTypesError) pay = '<div class="spinner" style="padding:12px;">Не удалось загрузить способы оплаты. <button class="btn-ghost" id="retry-payment-types">Повторить</button></div>';
+      else if (state.paymentTypes === null) pay = '<div class="spinner" style="padding:12px;">Загрузка способов оплаты…</div>';
+      else pay = '<div class="sale-pay">' + state.paymentTypes.map(function (p) {
+        return '<button class="' + (state.paymentType === p.type ? 'on' : '') + '" data-payment="' + escapeAttr(p.type) + '">' + escapeHtml(p.type) + '</button>';
+      }).join('') + '</div>';
+
+      var sellLabel = state.submitting ? 'Оформляем…' : state.paymentType ? 'Продать · ' + moneyText(total) + ' · ' + state.paymentType : 'Выберите оплату';
+      return '<div class="sale-sheet-bg' + (state.sheet ? ' open' : '') + '" id="sheet-bg"></div>' +
+        '<div class="sale-sheet' + (state.sheet ? ' open' : '') + '">' +
+          '<div class="sale-grab"></div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:4px;"><div style="font-size:17px;font-weight:800;">Чек · ' + cartCount() + ' шт</div><button class="btn-ghost" id="close-check" style="background:oklch(0.96 0.004 250);color:inherit;">Свернуть</button></div>' +
+          '<div id="check-lines" style="overflow-y:auto;min-height:0;flex:0 1 auto;">' + lines + service + '</div>' +
+          totalBlock + pay +
+          '<button class="primary-btn" id="confirm-sale"' + (!state.paymentType || state.submitting ? ' disabled' : '') + '>' + escapeHtml(sellLabel) + '</button>' +
+        '</div>';
     }
 
     function bindCatalog() {
@@ -244,154 +295,77 @@
       var historyBtn = document.getElementById('open-history');
       if (historyBtn) historyBtn.onclick = openHistory;
       var search = document.getElementById('search-input');
-      if (search) search.oninput = function () { state.search = search.value; render(); };
-      bindGroupToggles(state.open, render);
-      document.querySelectorAll('[data-add]').forEach(function (btn) {
-        btn.onclick = function () {
-          var name = btn.getAttribute('data-add');
-          var price = Number(btn.getAttribute('data-price')) || 0;
-          var existing = state.cart.filter(function (i) { return i.name === name && !i.isCustom; })[0];
-          if (existing) { existing.qty += 1; }
-          else { state.cart.push({ id: 'i' + Date.now() + Math.floor(Math.random() * 1000), name: name, qty: 1, price: price, isCustom: false, priceEdited: false }); }
-          render();
-        };
-      });
-      document.querySelectorAll('[data-qty-inc]').forEach(function (btn) {
-        btn.onclick = function () {
-          var id = btn.getAttribute('data-qty-inc');
-          state.cart = state.cart.map(function (i) { return i.id === id ? Object.assign({}, i, { qty: i.qty + 1 }) : i; });
-          render();
-        };
-      });
-      document.querySelectorAll('[data-qty-dec]').forEach(function (btn) {
-        btn.onclick = function () {
-          var id = btn.getAttribute('data-qty-dec');
-          var item = state.cart.filter(function (i) { return i.id === id; })[0];
-          if (item && item.qty <= 1) { state.cart = state.cart.filter(function (i) { return i.id !== id; }); }
-          else { state.cart = state.cart.map(function (i) { return i.id === id ? Object.assign({}, i, { qty: i.qty - 1 }) : i; }); }
-          render();
-        };
-      });
-      document.querySelectorAll('[data-remove]').forEach(function (btn) {
-        btn.onclick = function () {
-          var id = btn.getAttribute('data-remove');
-          state.cart = state.cart.filter(function (i) { return i.id !== id; });
-          render();
-        };
-      });
-      document.querySelectorAll('[data-edit-price]').forEach(function (btn) {
-        btn.onclick = function () {
-          state.editingPriceId = btn.getAttribute('data-edit-price');
-          render();
-          var input = document.getElementById('price-input-' + state.editingPriceId);
-          if (input) { input.focus(); input.select(); }
-        };
-      });
-      var priceInput = document.querySelector('.price-edit-input');
-      if (priceInput) {
-        var commitPrice = function () {
-          var id = state.editingPriceId;
-          var enteredTotal = Number(priceInput.value);
-          if (!isNaN(enteredTotal) && enteredTotal >= 0) {
-            state.cart = state.cart.map(function (i) {
-              if (i.id !== id) return i;
-              // The field edits this line's total, not a per-unit price — store
-              // price as total ÷ qty so cartTotal (Σ price × qty) and the
-              // Операции note (qty × price per line) keep matching what was typed.
-              return Object.assign({}, i, { price: enteredTotal / i.qty, priceEdited: true });
-            });
-          }
-          state.editingPriceId = null;
-          render();
-        };
-        priceInput.onblur = commitPrice;
-        priceInput.onkeydown = function (e) { if (e.key === 'Enter') priceInput.blur(); };
-      }
-
-      var addServiceBtn = document.getElementById('add-service');
-      if (addServiceBtn) addServiceBtn.onclick = function () { state.addingService = true; render(); };
-      var serviceCancel = document.getElementById('service-cancel');
-      if (serviceCancel) serviceCancel.onclick = function () { state.addingService = false; render(); };
-      var serviceSave = document.getElementById('service-save');
-      if (serviceSave) serviceSave.onclick = function () {
+      if (search) search.oninput = function () {
+        var pos = search.selectionStart;
+        state.search = search.value;
+        render();
+        var s2 = document.getElementById('search-input');
+        if (s2) { s2.focus(); try { s2.setSelectionRange(pos, pos); } catch (e) {} }
+      };
+      function on(sel, fn) { document.querySelectorAll(sel).forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); fn(b); render(); }; }); }
+      on('[data-cat]', function (b) { state.cat = b.getAttribute('data-cat'); state.ser = ''; var l = document.getElementById('sale-list'); if (l) l.scrollTop = 0; state.listScroll = 0; });
+      on('[data-ser]', function (b) { state.ser = b.getAttribute('data-ser'); state.listScroll = 0; });
+      on('[data-add]', function (b) { addToCart(b.getAttribute('data-add'), Number(b.getAttribute('data-price')) || 0); });
+      on('[data-qty-inc]', function (b) { changeQty(b.getAttribute('data-qty-inc'), 1); });
+      on('[data-qty-dec]', function (b) { changeQty(b.getAttribute('data-qty-dec'), -1); });
+      on('[data-remove]', function (b) { var id = b.getAttribute('data-remove'); state.cart = state.cart.filter(function (i) { return i.id !== id; }); cartChanged(); if (!state.cart.length) state.sheet = false; });
+      on('#open-check', function () { state.sheet = true; });
+      on('#close-check', function () { state.sheet = false; state.editingPriceId = null; state.editingTotal = false; });
+      on('#sheet-bg', function () { state.sheet = false; state.editingPriceId = null; state.editingTotal = false; });
+      on('[data-edit-price]', function (b) { state.editingPriceId = b.getAttribute('data-edit-price'); state.editingTotal = false; });
+      on('[data-payment]', function (b) { state.paymentType = b.getAttribute('data-payment'); });
+      on('#add-service', function () { state.addingService = true; });
+      on('#service-cancel', function () { state.addingService = false; });
+      on('#service-save', function () {
         var name = document.getElementById('service-name').value.trim();
-        var price = Number(document.getElementById('service-price').value);
-        if (!name || isNaN(price) || price < 0) return;
+        var price = moneyDigits(document.getElementById('service-price').value);
+        if (!name || !(price >= 0)) return;
         state.cart.push({ id: 'c' + Date.now() + Math.floor(Math.random() * 1000), name: name, qty: 1, price: price, isCustom: true, priceEdited: false });
         state.addingService = false;
-        render();
-      };
+        cartChanged();
+      });
+      on('#edit-total', function () { state.editingTotal = true; state.editingPriceId = null; });
+      on('#total-reset', function () { state.totalOverride = null; });
+      var retry = document.getElementById('retry-payment-types');
+      if (retry) retry.onclick = loadPaymentTypes;
+      var confirmBtn = document.getElementById('confirm-sale');
+      if (confirmBtn) confirmBtn.onclick = onConfirmSale;
 
-      var editTotalBtn = document.getElementById('edit-total');
-      if (editTotalBtn) editTotalBtn.onclick = function () {
-        state.editingTotal = true;
-        render();
-        var el = document.getElementById('total-input');
-        if (el) { el.focus(); el.select(); }
-      };
+      bindMoneyInputs(document.getElementById('app'));
+      var priceInput = document.getElementById('price-input');
+      if (priceInput) {
+        var commitPrice = function () {
+          if (!state.editingPriceId) return;
+          var id = state.editingPriceId, v = moneyDigits(priceInput.value);
+          state.editingPriceId = null;
+          if (v >= 0) state.cart = state.cart.map(function (i) {
+            // Поле — сумма строки, не цена за штуку: price = сумма ÷ кол-во, чтобы Σ price×qty совпала с введённым.
+            return i.id === id ? Object.assign({}, i, { price: v / i.qty, priceEdited: true }) : i;
+          });
+          cartChanged();
+          render();
+        };
+        priceInput.onkeydown = function (e) { if (e.key === 'Enter') commitPrice(); };
+        priceInput.onblur = commitPrice;
+        document.getElementById('price-ok').onmousedown = function (e) { e.preventDefault(); commitPrice(); };
+        priceInput.focus(); priceInput.select();
+      }
       var totalInput = document.getElementById('total-input');
       if (totalInput) {
         var commitTotal = function () {
-          var num = Number(totalInput.value);
-          var subtotal = cartTotal();
-          if (!isNaN(num) && num >= 0) {
-            state.totalOverride = (num === subtotal) ? null : num;
-          }
+          if (!state.editingTotal) return;
+          var v = moneyDigits(totalInput.value), subtotal = cartTotal();
           state.editingTotal = false;
+          if (v >= 0) state.totalOverride = v === subtotal ? null : v;
           render();
         };
+        totalInput.onkeydown = function (e) { if (e.key === 'Enter') commitTotal(); };
         totalInput.onblur = commitTotal;
-        totalInput.onkeydown = function (e) { if (e.key === 'Enter') totalInput.blur(); };
+        document.getElementById('total-ok').onmousedown = function (e) { e.preventDefault(); commitTotal(); };
+        totalInput.focus(); totalInput.select();
       }
-
-      var goCheckout = document.getElementById('go-checkout');
-      if (goCheckout) goCheckout.onclick = function () {
-        if (state.cart.length === 0) return;
-        state.screen = 'checkout';
-        render();
-      };
-    }
-
-    function renderCheckout() {
-      var paymentSection;
-      if (state.paymentTypesError) {
-        paymentSection = '<div class="spinner">Не удалось загрузить типы оплаты.</div>' +
-          '<button class="btn-ghost" id="retry-payment-types">Повторить</button>';
-      } else if (state.paymentTypes === null) {
-        paymentSection = '<div class="spinner">Загрузка…</div>';
-      } else if (state.paymentTypes.length === 0) {
-        paymentSection = '<div class="spinner">Список типов оплаты пуст — проверьте «Справочники» (Счета, D:E).</div>';
-      } else {
-        paymentSection = '<div class="chip-row">' + state.paymentTypes.map(function (p) {
-          return '<button class="chip' + (state.paymentType === p.type ? ' selected' : '') + '" data-payment="' + escapeAttr(p.type) + '">' + escapeHtml(p.type) + '</button>';
-        }).join('') + '</div>';
-      }
-      return '' +
-        '<div class="screen">' +
-          '<div class="header"><button class="back-btn" id="back-to-catalog">' + backIcon() + '</button><div class="title">Оформление</div></div>' +
-          '<div class="list">' +
-            '<div style="font-size:13px;font-weight:700;margin:10px 0 8px;">Оплата</div>' +
-            paymentSection +
-          '</div>' +
-          '<div class="footer">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;">' +
-              '<div style="font-size:13px;color:oklch(0.55 0.01 250);">К оплате</div>' +
-              '<div style="font-size:19px;font-weight:800;">' + fmtSum(effectiveTotal()) + '</div>' +
-            '</div>' +
-            '<button class="primary-btn" id="confirm-sale"' + (!state.paymentType || state.submitting ? ' disabled' : '') + '>' + (state.submitting ? 'Оформляем…' : 'Подтвердить') + '</button>' +
-          '</div>' +
-        '</div>';
-    }
-
-    function bindCheckout() {
-      document.getElementById('back-to-catalog').onclick = function () { state.screen = 'catalog'; render(); };
-      document.querySelectorAll('[data-payment]').forEach(function (btn) {
-        btn.onclick = function () { state.paymentType = btn.getAttribute('data-payment'); render(); };
-      });
-      var confirmBtn = document.getElementById('confirm-sale');
-      if (confirmBtn) confirmBtn.onclick = onConfirmSale;
-      var retryBtn = document.getElementById('retry-payment-types');
-      if (retryBtn) retryBtn.onclick = loadPaymentTypes;
+      var svcName = document.getElementById('service-name');
+      if (svcName && document.activeElement !== document.getElementById('service-price')) svcName.focus();
     }
 
     function loadPaymentTypes() {
@@ -412,12 +386,13 @@
       render();
       var total = effectiveTotal();
       var itemsLabel = state.cart.map(function (i) { return i.name + ' ×' + i.qty; }).join(', ');
+      var paymentType = state.paymentType;
       apiPost('submitSale', { items: state.cart, paymentType: state.paymentType, totalOverride: state.totalOverride, location: getSaleLocation(), tripName: getSaleLocation() === MARKET_LOCATION ? getTripName() : '' })
         .then(function () {
-          state.confirm = { total: total, itemsLabel: itemsLabel };
-          state.submitting = false;
-          state.screen = 'confirm';
-          render();
+          // Остаёмся в кассе: чек очищен, способ оплаты сброшен — следующую продажу выбирают заново.
+          state.cart = []; state.totalOverride = null; state.paymentType = null; state.sheet = false;
+          state.editingPriceId = null; state.editingTotal = false; state.addingService = false; state.submitting = false;
+          showToast('✓ Продано: ' + itemsLabel + ' · ' + moneyText(total) + ' сум · ' + paymentType);
           loadCatalog(true);
         })
         .catch(function (err) {
@@ -552,25 +527,16 @@
       };
     }
 
-    function renderConfirm() {
-      return '' +
-        '<div class="screen">' +
-          '<div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:40px 20px 22px;">' +
-            '<div style="width:52px;height:52px;border-radius:50%;background:oklch(0.93 0.05 145);display:flex;align-items:center;justify-content:center;">' + checkIcon() + '</div>' +
-            '<div style="font-size:18px;font-weight:800;">Продажа оформлена</div>' +
-            '<div style="font-size:22px;font-weight:800;">' + fmtSum(state.confirm.total) + '</div>' +
-            '<div style="font-size:13px;color:oklch(0.55 0.01 250);text-align:center;">' + escapeHtml(state.confirm.itemsLabel) + '</div>' +
-          '</div>' +
-          '<div class="footer" style="border-top:none;"><button class="dark-btn" id="new-sale">Новая продажа</button></div>' +
-        '</div>';
-    }
-
-    function bindConfirm() {
-      document.getElementById('new-sale').onclick = function () {
-        var paymentType = state.paymentType;
-        state = { screen: 'catalog', catalog: state.catalog, paymentTypes: state.paymentTypes, paymentTypesError: null, search: '', cart: [], addingService: false, editingPriceId: null, editingTotal: false, totalOverride: null, paymentType: paymentType, submitting: false, confirm: null, locations: state.locations, pickLoc: null, pickTrip: '', open: state.open };
-        render();
-      };
+    var toastTimer = null;
+    function showToast(text) {
+      state.toast = text;
+      render();
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () {
+        state.toast = null;
+        var t = document.getElementById('sale-toast');
+        if (t) t.parentNode.removeChild(t);
+      }, 3500);
     }
 
     function onError(err) {
@@ -587,7 +553,6 @@
     function backIcon() { return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"></path></svg>'; }
     function plusIcon() { return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"></path></svg>'; }
     function removeIcon() { return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="oklch(0.55 0.18 25)" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"></path></svg>'; }
-    function checkIcon() { return '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="oklch(0.4 0.14 145)" stroke-width="2.4"><path d="M5 13l4 4L19 7"></path></svg>'; }
 
     function renderSignedOut() {
       document.getElementById('app').innerHTML = '<div class="signin-wrap"><div style="font-size:16px;font-weight:700;">Войдите, чтобы продолжить</div><div id="signin-button"></div></div>';

@@ -59,7 +59,7 @@ function apiPost(action, body) {
 // Нижние вкладки — только на первых экранах разделов. Внутри шага (пересчёт,
 // оплата, подтверждение) их нет: там «Назад» и «Сохранить», чтобы случайное
 // нажатие на вкладку не сбросило набранное.
-var APP_VERSION = 13;
+var APP_VERSION = 14;
 var TABS = [
   { id: 'home', href: 'index.html', title: 'Главная', icon: '<path d="M5 12l-2 0l9 -9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"/>' },
   { id: 'sales', href: 'sales.html', title: 'Продажа', icon: '<path d="M6 19m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M17 19m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M17 17h-11v-14h-2"/><path d="M6 5l14 1l-1 7h-13"/>' },
@@ -84,4 +84,32 @@ function bottomDockHtml(active, actionsHtml) {
 // Кнопка «На главную» — больше не используется в шапках (её заменили вкладки).
 function homeButtonHtml() {
   return '<a class="home-btn" href="index.html?v=6" aria-label="На главную"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"></path></svg></a>';
+}
+
+// ── Поля с суммами: пробелы между тысячами прямо при наборе («1 250 000») ──
+function moneyText(n) {
+  var v = Math.round(Number(n) || 0);
+  return (v < 0 ? '−' : '') + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+// Число из поля с пробелами; пустое поле — NaN.
+function moneyDigits(v) {
+  var d = String(v == null ? '' : v).replace(/\D/g, '');
+  return d === '' ? NaN : Number(d);
+}
+// Поле <input type="text" inputmode="numeric">: оставляет только цифры, ставит пробелы,
+// курсор остаётся после той же цифры.
+function bindMoneyInput(inp) {
+  if (!inp || inp.__money) return;
+  inp.__money = true;
+  inp.addEventListener('input', function () {
+    var before = inp.value.slice(0, inp.selectionStart || 0).replace(/\D/g, '').length;
+    var d = inp.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 13);
+    inp.value = d ? moneyText(Number(d)) : '';
+    var pos = 0, seen = 0;
+    while (pos < inp.value.length && seen < before) { if (/\d/.test(inp.value[pos])) seen++; pos++; }
+    try { inp.setSelectionRange(pos, pos); } catch (e) {}
+  });
+}
+function bindMoneyInputs(root) {
+  (root || document).querySelectorAll('input[data-money]').forEach(bindMoneyInput);
 }
