@@ -12,6 +12,7 @@
   <script src="auth.js"></script>
   <script src="api.js?v=10"></script>
   <script src="trip.js?v=4"></script>
+  <script src="catalog.js?v=4"></script>
   <script>
     // Любая ошибка скрипта — на экран, а не вечная «Загрузка…».
     window.addEventListener('error', function (e) {
@@ -41,7 +42,8 @@
       locations: null,
       pickLoc: null,
       pickTrip: '',
-      tripNames: null
+      tripNames: null,
+      open: {} // раскрытые группы «Категория → Серия»
     };
 
     function render() {
@@ -142,16 +144,21 @@
         return '<div class="screen"><div class="header"><div class="title">Продажа</div></div><div class="spinner" style="flex:1;">Загрузка…</div>' + bottomDockHtml('sales') + '</div>';
       }
       var q = state.search.trim().toLowerCase();
-      var visible = state.catalog.filter(function (item) {
+      var visible = sortByStock(state.catalog.filter(function (item) {
         return !q || item.name.toLowerCase().indexOf(q) !== -1;
-      });
-      var catalogRows = visible.map(function (item) {
+      }));
+      function catalogRow(item) {
+        // В группе серии — короткое имя («Один»), в поиске — полное.
+        var label = q ? item.name : (item.displayName || item.name);
         return '<button class="row cart-pick" data-add="' + escapeAttr(item.name) + '" data-price="' + escapeAttr(String(item.price || 0)) + '">' +
-          '<div style="flex:1;"><div class="row-name">' + escapeHtml(item.name) + '</div>' +
+          '<div style="flex:1;"><div class="row-name">' + escapeHtml(label) + '</div>' +
           '<div class="row-stock">Остаток: ' + escapeHtml(String(item.current)) + '</div></div>' +
           '<div style="font-size:14px;font-weight:700;">' + fmtSum(Number(item.price) || 0) + '</div>' +
         '</button>';
-      }).join('');
+      }
+      function inCart(item) { return state.cart.some(function (c) { return c.name === item.name && !c.isCustom; }); }
+      // Поиск — плоским списком, без групп: найденное видно сразу.
+      var catalogRows = q ? visible.map(catalogRow).join('') : renderGroupedItems(visible, catalogRow, inCart, state.open, 'в корзине');
 
       var cartRows = state.cart.map(function (item) {
         var lineTotal = Math.round(Number(item.price) * Number(item.qty));
@@ -233,6 +240,7 @@
       if (locationChip) locationChip.onclick = openSaleLocation; // пока каталог грузится, плашки нет
       var search = document.getElementById('search-input');
       if (search) search.oninput = function () { state.search = search.value; render(); };
+      bindGroupToggles(state.open, render);
       document.querySelectorAll('[data-add]').forEach(function (btn) {
         btn.onclick = function () {
           var name = btn.getAttribute('data-add');
@@ -430,7 +438,7 @@
     function bindConfirm() {
       document.getElementById('new-sale').onclick = function () {
         var paymentType = state.paymentType;
-        state = { screen: 'catalog', catalog: state.catalog, paymentTypes: state.paymentTypes, paymentTypesError: null, search: '', cart: [], addingService: false, editingPriceId: null, editingTotal: false, totalOverride: null, paymentType: paymentType, submitting: false, confirm: null, locations: state.locations, pickLoc: null, pickTrip: '' };
+        state = { screen: 'catalog', catalog: state.catalog, paymentTypes: state.paymentTypes, paymentTypesError: null, search: '', cart: [], addingService: false, editingPriceId: null, editingTotal: false, totalOverride: null, paymentType: paymentType, submitting: false, confirm: null, locations: state.locations, pickLoc: null, pickTrip: '', open: state.open };
         render();
       };
     }

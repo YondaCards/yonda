@@ -7,8 +7,9 @@ function catalogEscape(s) {
 }
 
 // items: [{name, category, series, displayName, ...}]. rowHtml(item) — строка товара,
-// isFilled(item) — введено ли что-то; open — {ключ группы → раскрыта}.
-function renderGroupedItems(items, rowHtml, isFilled, open) {
+// isFilled(item) — введено ли что-то; open — {ключ группы → раскрыта};
+// filledLabel — подпись к счётчику отмеченных (по умолчанию «заполнено»).
+function renderGroupedItems(items, rowHtml, isFilled, open, filledLabel) {
   if (!items.some(function (it) { return it.category; })) return items.map(rowHtml).join('');
   var cats = [];
   var byCat = {};
@@ -26,7 +27,7 @@ function renderGroupedItems(items, rowHtml, isFilled, open) {
   function counter(list) {
     var filled = list.filter(isFilled).length;
     return '<span style="font-size:12px;font-weight:600;color:oklch(0.55 0.01 250);">' +
-      (filled ? '<span style="color:oklch(0.45 0.14 220);">заполнено ' + filled + '</span> · ' : '') + list.length + '</span>';
+      (filled ? '<span style="color:oklch(0.45 0.14 220);">' + (filledLabel || 'заполнено') + ' ' + filled + '</span> · ' : '') + list.length + '</span>';
   }
   function header(key, title, list, level) {
     var isOpen = !!open[key];
@@ -51,6 +52,14 @@ function renderGroupedItems(items, rowHtml, isFilled, open) {
     });
   });
   return html;
+}
+
+// Сначала то, что есть в наличии (больше остаток — выше), потом минус, нули — в самом низу.
+function sortByStock(items) {
+  function rank(it) { var n = Number(it.current) || 0; return n > 0 ? 0 : n < 0 ? 1 : 2; }
+  return items.slice().sort(function (a, b) {
+    return rank(a) - rank(b) || (Number(b.current) || 0) - (Number(a.current) || 0);
+  });
 }
 
 function bindGroupToggles(open, rerender) {
