@@ -42,7 +42,7 @@
 
     function renderAction() {
       var order = ['inventory', 'production', 'writeoff', 'transfer', 'closetrip'];
-      var hints = { inventory: 'Сверить фактические остатки', production: 'Приход произведённых товаров', writeoff: 'Списание (продажа) со склада', transfer: 'Между складами', closetrip: 'Вернуть остатки с маркета на основной склад' };
+      var hints = { inventory: 'Сверить фактические остатки', production: 'Приход произведённых товаров', writeoff: 'Списание (продажа) со склада', transfer: 'Между складами', closetrip: 'Сверка дня или возврат остатков с маркета' };
       var btns = '';
       order.forEach(function (a) {
         btns += '<button class="card-btn" data-action="' + a + '"><div style="flex:1;"><div style="font-size:16px;font-weight:700;">' + ACTION_TITLES[a] + '</div>' +
@@ -424,7 +424,7 @@
     // чего вернули меньше (или больше). Сервер переносит вернувшееся на
     // «Основной склад», недостачу списывает продажей, «Маркет» обнуляет.
     function openCloseTrip() {
-      state.screen = 'closetrip'; state.items = null; state.facts = {}; state.tripName = getTripName(); state.tripNames = null;
+      state.screen = 'closetrip'; state.tripMode = state.tripMode || 'final'; state.items = null; state.facts = {}; state.tripName = getTripName(); state.tripNames = null;
       render();
       apiGet('getMarketStock', {}).then(function (items) {
         state.items = items;
@@ -453,6 +453,11 @@
 
     function renderCloseTripSummary() {
       var t = closeTripTotals();
+      if (state.tripMode === 'interim') {
+        return 'Останется на маркете: <b>' + t.back + '</b>' +
+          (t.shortage ? ' · продано без учёта: <b style="color:oklch(0.5 0.18 25);">' + t.shortage + '</b>' : ' · расхождений нет') +
+          (t.extra ? ' · лишних: <b>' + t.extra + '</b>' : '');
+      }
       return 'Вернётся на основной склад: <b>' + t.back + '</b>' +
         (t.shortage ? ' · не хватает: <b style="color:oklch(0.5 0.18 25);">' + t.shortage + '</b>' : '') +
         (t.extra ? ' · лишних: <b>' + t.extra + '</b>' : '');
@@ -467,7 +472,7 @@
     }
 
     function renderCloseTrip() {
-      var header = '<div class="header"><button class="back-btn" id="back-to-action">' + backIcon() + '</button><div><div class="title">Закрыть выезд</div><div class="subtitle">Маркет → Основной склад</div></div></div>';
+      var header = '<div class="header"><button class="back-btn" id="back-to-action">' + backIcon() + '</button><div><div class="title">Закрыть выезд</div><div class="subtitle">' + (state.tripMode === 'interim' ? 'Сверка дня · товар остаётся на маркете' : 'Маркет → Основной склад') + '</div></div></div>';
       if (state.items === null) return '<div class="screen">' + header + '<div class="spinner">Загрузка…</div></div>';
       if (state.items.length === 0) return '<div class="screen">' + header + '<div class="spinner">На «Маркет» нет товаров — закрывать нечего.</div></div>';
       var rows = '';
@@ -477,16 +482,22 @@
           '<div class="row-stock">Числится на маркете: ' + cur + ' <span data-mark="' + escapeAttr(item.name) + '">' + closeTripMark(item) + '</span></div></div>' +
           '<input class="fact-input" type="number" inputmode="decimal" min="0" data-back="' + escapeAttr(item.name) + '" value="' + escapeAttr(state.facts[item.name]) + '"></div>';
       });
-      var tripBlock = '<div style="padding:12px 20px 0;display:flex;flex-direction:column;gap:8px;">' +
+      var interim = state.tripMode === 'interim';
+      var modeBlock = '<div class="chip-row">' +
+        '<button class="chip' + (interim ? '' : ' selected') + '" data-trip-mode="final">Закрыть совсем</button>' +
+        '<button class="chip' + (interim ? ' selected' : '') + '" data-trip-mode="interim">Сверка дня</button></div>';
+      var tripBlock = '<div style="padding:12px 20px 0;display:flex;flex-direction:column;gap:8px;">' + modeBlock +
         '<label style="font-size:13px;font-weight:600;">Название выезда</label>' +
         (state.tripNames ? tripNameChips(state.tripNames, state.tripName) : '') +
         '<input id="close-trip-name" class="name-input" type="text" list="close-trip-names" value="' + escapeAttr(state.tripName) + '">' +
         tripNamesDatalist('close-trip-names') +
-        '<div style="font-size:13px;color:oklch(0.55 0.01 250);">Вернули (количество). Исправьте только то, что отличается:</div></div>';
+        '<div style="font-size:13px;color:oklch(0.55 0.01 250);">' + (interim ?
+          'Сколько сейчас лежит на маркете. Исправьте только то, что отличается. Недостача запишется продажей (неучтённые продажи), остальное останется на маркете до закрытия.' :
+          'Вернули (количество). Исправьте только то, что отличается:') + '</div></div>';
       return '<div class="screen">' + header + tripBlock +
         '<div class="list">' + rows + '</div>' +
         '<div class="footer"><div id="close-trip-summary" style="font-size:13px;margin-bottom:10px;">' + renderCloseTripSummary() + '</div>' +
-        '<button class="primary-btn" id="save-close-trip">Закрыть выезд</button></div></div>';
+        '<button class="primary-btn" id="save-close-trip">' + (interim ? 'Сохранить сверку дня' : 'Закрыть выезд') + '</button></div></div>';
     }
 
     function bindCloseTrip() {
@@ -496,6 +507,9 @@
       name.oninput = function () { state.tripName = name.value; };
       document.querySelectorAll('[data-trip]').forEach(function (btn) {
         btn.onclick = function () { state.tripName = btn.getAttribute('data-trip'); render(); };
+      });
+      document.querySelectorAll('[data-trip-mode]').forEach(function (btn) {
+        btn.onclick = function () { state.tripMode = btn.getAttribute('data-trip-mode'); render(); };
       });
       document.querySelectorAll('[data-back]').forEach(function (input) {
         input.oninput = function () {
@@ -520,6 +534,7 @@
         returned[it.name] = Number(raw);
       });
       if (bad) { alert('Проверьте количество у «' + bad + '»: нужно число от 0'); return; }
+      if (state.tripMode === 'interim') { saveInterimTripCount(tripName, returned); return; }
       var t = closeTripTotals();
       if (!confirm('Закрыть выезд «' + tripName + '»?\n\nНа основной склад: ' + t.back + ' шт.' +
           (t.shortage ? '\nНе хватает (спишется как продажа): ' + t.shortage + ' шт.' : '') +
@@ -542,6 +557,41 @@
         .catch(function (err) { btn.removeAttribute('disabled'); btn.textContent = 'Закрыть выезд'; onError(err); });
     }
 
+    // Промежуточная сверка маркета: недостача — продажа с «Маркет» (неучтённые
+    // продажи), лишнее — перемещение с основного склада (не отметили при
+    // отправке). Ничего не возвращается: выезд остаётся открытым.
+    function saveInterimTripCount(tripName, facts) {
+      var sold = [], extra = [];
+      state.items.forEach(function (it) {
+        var cur = Number(it.current) || 0, f = facts[it.name];
+        if (f < cur) sold.push({ name: it.name, quantity: cur - f });
+        if (f > cur) extra.push({ name: it.name, quantity: f - cur });
+      });
+      if (!sold.length && !extra.length) { alert('Всё сходится — записывать нечего.'); return; }
+      var t = closeTripTotals();
+      if (!confirm('Сверка дня «' + tripName + '»\n\n' +
+          (t.shortage ? 'Продано без учёта (запишется продажей с маркета): ' + t.shortage + ' шт.\n' : '') +
+          (t.extra ? 'Лишних (возьмутся с основного склада): ' + t.extra + ' шт.\n' : '') +
+          '\nНа маркете останется: ' + t.back + ' шт. Выезд не закрывается.')) return;
+      state.changes = sold.map(function (r) { return { name: r.name, label: 'продано −' + r.quantity }; })
+        .concat(extra.map(function (r) { return { name: r.name, label: 'лишних +' + r.quantity }; }));
+      var btn = document.getElementById('save-close-trip');
+      btn.setAttribute('disabled', 'true'); btn.textContent = 'Сохраняем…';
+      var extraDone = false;
+      // Лишнее — первым; если продажи потом не запишутся, остатки перечитываются, и повтор не задвоит лишнее.
+      var p = extra.length ? apiPost('submitStockMovement', { movement: 'transfer', location: '', from: MAIN_LOCATION, to: MARKET_LOCATION, items: extra, newItems: [], tripName: tripName }).then(function () { extraDone = true; }) : Promise.resolve();
+      p.then(function () {
+        return sold.length ? apiPost('submitStockMovement', { movement: 'writeoff', location: MARKET_LOCATION, from: '', to: '', items: sold, newItems: [], tripName: tripName }) : null;
+      }).then(function () {
+        rememberTripName(tripName);
+        state.written = sold.length + extra.length; state.action = 'tripcount'; state.screen = 'confirm'; render();
+      }).catch(function (err) {
+        btn.removeAttribute('disabled'); btn.textContent = 'Сохранить сверку дня';
+        if (extraDone) { alert('Лишнее записано, а неучтённые продажи — нет. Остатки перечитаны — введите факт ещё раз и сохраните.'); openCloseTrip(); return; }
+        onError(err);
+      });
+    }
+
     function renderConfirm() {
       var rows = '';
       state.changes.forEach(function (chg) {
@@ -553,7 +603,7 @@
         '<div class="screen">' +
           '<div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:40px 20px 22px;">' +
             '<div style="width:52px;height:52px;border-radius:50%;background:oklch(0.93 0.05 145);display:flex;align-items:center;justify-content:center;">' + checkIcon() + '</div>' +
-            '<div style="font-size:18px;font-weight:800;">' + (state.action === 'inventory' ? 'Инвентаризация сохранена' : state.action === 'closetrip' ? 'Выезд закрыт' : ACTION_TITLES[state.action] + ' сохранено') + '</div>' +
+            '<div style="font-size:18px;font-weight:800;">' + (state.action === 'inventory' ? 'Инвентаризация сохранена' : state.action === 'closetrip' ? 'Выезд закрыт' : state.action === 'tripcount' ? 'Сверка дня сохранена' : ACTION_TITLES[state.action] + ' сохранено') + '</div>' +
             '<div style="font-size:13px;color:oklch(0.55 0.01 250);text-align:center;">' + summary + '</div>' +
           '</div>' +
           '<div class="list" style="gap:8px;">' + rows + '</div>' +
