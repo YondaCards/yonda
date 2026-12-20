@@ -62,10 +62,11 @@ function periodRange(mode, offset, today) {
 }
 
 function sumPnl(pnlDays, from, to) {
-  var r = { sales: 0, income: 0, expense: 0, qty: 0 };
+  var r = { sales: 0, income: 0, expense: 0, qty: 0, checks: 0, items: {} };
   (pnlDays || []).forEach(function (d) {
     if (d.date < from || d.date > to) return;
-    r.sales += d.sales; r.income += d.income; r.expense += d.expense; r.qty += d.qty;
+    r.sales += d.sales; r.income += d.income; r.expense += d.expense; r.qty += d.qty; r.checks += d.checks || 0;
+    Object.keys(d.items || {}).forEach(function (k) { r.items[k] = (r.items[k] || 0) + d.items[k]; });
   });
   r.revenue = r.sales + r.income;
   r.profit = r.revenue - r.expense;
@@ -111,27 +112,80 @@ function bindPnl(el, data) {
   });
 }
 
+// Доходы / Расходы / Прибыль — нажимаются: открывают список операций за период.
 function dashTodayBody(t) {
   var profitColor = t.profit < 0 ? 'oklch(0.55 0.18 25)' : 'oklch(0.5 0.14 150)';
-  function cell(label, value, color) {
-    return '<div style="flex:1;min-width:0;"><div style="font-size:12px;color:' + MUTED + ';">' + label + '</div>' +
-      '<div style="font-size:17px;font-weight:800;' + (color ? 'color:' + color + ';' : '') + 'white-space:nowrap;">' + dashMoney(value) + '</div></div>';
+  function tile(kind, label, value, color) {
+    return '<button type="button" data-ops="' + kind + '" style="flex:1;min-width:0;border:none;background:oklch(0.965 0.004 250);border-radius:12px;padding:10px 9px;text-align:left;font-family:inherit;color:inherit;">' +
+      '<div style="display:flex;justify-content:space-between;font-size:11.5px;color:' + MUTED + ';"><span>' + label + '</span><span>›</span></div>' +
+      '<div style="font-size:15px;font-weight:800;margin-top:3px;white-space:nowrap;' + (color ? 'color:' + color + ';' : '') + '">' + dashMoney(value) + '</div></button>';
   }
-  return '<div style="display:flex;gap:10px;">' + cell('Выручка', t.revenue) + cell('Расходы', t.expense) + cell('Прибыль', t.profit, profitColor) + '</div>' +
-    '<div style="font-size:12.5px;color:' + MUTED + ';margin-top:10px;">Продано ' + dashEsc(t.qty) + ' шт на ' + dashMoney(t.sales) +
-    (t.income ? ' · прочие доходы ' + dashMoney(t.income) : '') + '</div>';
+  var parts = [];
+  if (t.checks) parts.push(t.checks + ' ' + plural(t.checks, 'чек', 'чека', 'чеков') + (t.qty ? ' · ' + t.qty + ' шт' : ''));
+  if (t.sales) parts.push('продажи ' + dashMoney(t.sales));
+  if (t.income) parts.push('прочие доходы ' + dashMoney(t.income));
+  return '<div style="display:flex;gap:6px;">' + tile('inc', 'Доходы', t.revenue) + tile('exp', 'Расходы', t.expense) + tile('all', 'Прибыль', t.profit, profitColor) + '</div>' +
+    (parts.length ? '<div style="font-size:12.5px;color:' + MUTED + ';margin-top:10px;">' + dashEsc(parts.join(' · ')) + '</div>' : '');
 }
 
+function plural(n, one, few, many) {
+  var a = Math.abs(n) % 100, b = a % 10;
+  if (a > 10 && a < 20) return many;
+  if (b === 1) return one;
+  if (b >= 2 && b <= 4) return few;
+  return many;
+}
+
+// Карточка открытого выезда (на «Маркет» есть товар): продажи за дни выезда и кнопки.
+function dashTripHtml(trip) {
+  if (!trip) return '';
+  var accs = Object.keys(trip.byAccount || {}).filter(function (k) { return trip.byAccount[k] > 0; })
+    .sort(function (a, b) { return trip.byAccount[b] - trip.byAccount[a]; });
+  var shades = ['#fff', 'oklch(0.8 0.08 220)', 'oklch(0.65 0.1 220)', 'oklch(0.55 0.08 220)'];
+  var accName = function (k) { return /расч/i.test(k) ? 'Payme/Click' : k; };
+  var bar = trip.sales > 0 ? '<div style="display:flex;height:10px;border-radius:6px;overflow:hidden;margin:12px 0 6px;">' + accs.map(function (k, i) {
+    return '<i style="width:' + (trip.byAccount[k] / trip.sales * 100) + '%;background:' + shades[i % shades.length] + ';"></i>';
+  }).join('') + '</div><div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;">' + accs.map(function (k, i) {
+    return '<span><i style="display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:' + shades[i % shades.length] + ';"></i>' + dashEsc(accName(k)) + ' ' + dashMoney(trip.byAccount[k]) + '</span>';
+  }).join('') + '</div>' : '';
+  var v = typeof APP_VERSION !== 'undefined' ? APP_VERSION : 1;
+  var light = 'oklch(0.9 0.03 220)';
+  return '<div style="background:' + ACCENT + ';color:#fff;border-radius:16px;padding:16px;">' +
+    '<div style="font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:oklch(0.88 0.04 220);margin-bottom:6px;">Выезд открыт' + (trip.days ? ' · день ' + trip.days : '') + '</div>' +
+    '<div style="font-size:16px;font-weight:800;">' + dashEsc(trip.name || 'Маркет') + '</div>' +
+    '<div style="font-size:26px;font-weight:800;margin-top:6px;">' + dashMoney(trip.sales) + '</div>' +
+    '<div style="font-size:12.5px;color:' + light + ';margin-top:2px;">' + trip.checks + ' ' + plural(trip.checks, 'чек', 'чека', 'чеков') + ' за выезд · на маркете осталось ' + trip.left + ' шт</div>' +
+    bar +
+    '<div style="display:flex;gap:8px;margin-top:12px;">' +
+      '<a href="inventory.html?v=' + v + '#tripcount" style="flex:1;text-align:center;border-radius:11px;padding:11px 6px;font-weight:800;font-size:13px;background:#fff;color:' + ACCENT + ';text-decoration:none;">Сверка дня</a>' +
+      '<a href="inventory.html?v=' + v + '#closetrip" style="flex:1;text-align:center;border-radius:11px;padding:11px 6px;font-weight:800;font-size:13px;background:oklch(0.38 0.12 220);color:#fff;text-decoration:none;">Закрыть выезд</a></div>' +
+    '<div style="font-size:11px;color:' + light + ';margin-top:8px;">Касса выезда и оплаты Payme/Click в дни выезда</div></div>';
+}
+
+// «Что продаётся» за выбранный период — из позиций кассы.
+function dashTopHtml(items, label) {
+  var list = Object.keys(items || {}).map(function (k) { return [k, items[k]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 5);
+  if (!list.length) return '';
+  var max = list[0][1];
+  return dashCard(dashLabel('Что продаётся · ' + dashEsc(label.toLowerCase())) + list.map(function (r) {
+    return '<div style="display:flex;align-items:center;gap:8px;font-size:13.5px;padding:3px 0;"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + dashEsc(r[0]) + '</span>' +
+      '<i style="height:6px;border-radius:3px;background:oklch(0.9 0.04 220);width:' + Math.max(6, Math.round(r[1] / max * 90)) + 'px;"></i><b style="width:30px;text-align:right;">' + r[1] + '</b></div>';
+  }).join(''));
+}
+
+var accountsOpen = false;
+
 function dashAccountsHtml(a) {
+  var head = '<button type="button" data-acc-toggle style="display:flex;justify-content:space-between;align-items:center;width:100%;border:none;background:none;padding:0;font-family:inherit;color:inherit;text-align:left;">' +
+    '<span><span style="font-size:12px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:' + MUTED + ';">Счета</span><br><b style="font-size:19px;">' + dashMoney(a.total) + '</b></span>' +
+    '<span style="color:' + MUTED + ';font-size:13px;">' + (accountsOpen ? 'скрыть' : a.list.length + ' ' + plural(a.list.length, 'счёт', 'счёта', 'счетов') + ' ›') + '</span></button>';
+  if (!accountsOpen) return dashCard(head);
   var rows = a.list.map(function (acc) {
-    return '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:14px;"><span>' + dashEsc(acc.name) + '</span>' +
+    return '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:14px;border-top:1px solid oklch(0.95 0.004 250);"><span>' + dashEsc(acc.name) + '</span>' +
       '<span style="font-weight:700;">' + dashMoney(acc.balance) + '</span></div>';
   }).join('');
-  var head = '<div style="display:flex;justify-content:space-between;align-items:flex-start;">' + dashLabel('Счета') +
-    '<a href="recon.html?v=' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : 1) + '" style="font-size:13px;font-weight:700;color:' + ACCENT + ';text-decoration:none;margin-top:-2px;">Сверить ›</a></div>';
-  return dashCard(head + rows +
-    '<div style="display:flex;justify-content:space-between;padding-top:9px;margin-top:4px;border-top:1px solid oklch(0.93 0.004 250);font-size:15px;font-weight:800;">' +
-    '<span>Итого</span><span>' + dashMoney(a.total) + '</span></div>');
+  return dashCard(head + '<div style="margin-top:10px;">' + rows +
+    '<div style="padding-top:9px;border-top:1px solid oklch(0.95 0.004 250);"><a href="recon.html?v=' + (typeof APP_VERSION !== 'undefined' ? APP_VERSION : 1) + '" style="font-size:13.5px;font-weight:700;color:' + ACCENT + ';text-decoration:none;">Сверить счета ›</a></div></div>');
 }
 
 function dashSalesHtml(daily, period) {
@@ -232,12 +286,18 @@ function bindFlow(el, data, days) {
 }
 
 function renderDashboardInto(el, data, note) {
+  var range = periodRange(pnlView.mode, pnlView.offset, data.today.date);
+  var top = data.pnlDays ? dashTopHtml(sumPnl(data.pnlDays, range.from, range.to).items, range.label) : '';
   el.innerHTML = '<div style="display:flex;flex-direction:column;gap:12px;">' +
     (note ? '<div style="font-size:12px;color:' + MUTED + ';">' + note + '</div>' : '') +
-    dashPnlHtml(data) + dashAccountsHtml(data.accounts) +
+    dashPnlHtml(data) + dashTripHtml(data.trip) + top + dashAccountsHtml(data.accounts) +
     (data.pnlDays ? dashFlowHtml(data, 14) : dashSalesHtml(data.daily, data.period)) + '</div>';
   bindPnl(el, data);
   if (data.pnlDays) bindFlow(el, data, 14);
+  el.querySelectorAll('[data-acc-toggle]').forEach(function (b) { b.onclick = function () { accountsOpen = !accountsOpen; renderDashboardInto(el, data, note); }; });
+  el.querySelectorAll('[data-ops]').forEach(function (b) {
+    b.onclick = function () { if (typeof openOperations === 'function') openOperations(b.getAttribute('data-ops'), range); };
+  });
 }
 
 function loadDashboard(el) {

@@ -10,7 +10,7 @@
   <div id="app"></div>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
-  <script src="api.js?v=15"></script>
+  <script src="api.js?v=16"></script>
   <script src="trip.js?v=4"></script>
   <script src="catalog.js?v=4"></script>
   <script>
@@ -423,6 +423,18 @@
     // «Вернули» заранее = сколько числится на «Маркет»: правят только то,
     // чего вернули меньше (или больше). Сервер переносит вернувшееся на
     // «Основной склад», недостачу списывает продажей, «Маркет» обнуляет.
+    // С главной: #tripcount — сразу «Сверка дня», #closetrip — «Закрыть выезд».
+    function startInventory() {
+      var h = location.hash;
+      if (h === '#tripcount' || h === '#closetrip') {
+        history.replaceState(null, '', location.pathname + location.search);
+        state = initialState(); state.action = 'closetrip'; state.tripMode = h === '#tripcount' ? 'interim' : 'final';
+        openCloseTrip();
+        return;
+      }
+      render();
+    }
+
     function openCloseTrip() {
       state.screen = 'closetrip'; state.tripMode = state.tripMode || 'final'; state.items = null; state.facts = {}; state.tripName = getTripName(); state.tripNames = null;
       render();
@@ -640,6 +652,6 @@
 
     renderSignedOut();
   </script>
-  <script src="https://accounts.google.com/gsi/client" async onload="initAuth(render)" onerror="initAuth(render)"></script>
+  <script src="https://accounts.google.com/gsi/client" async onload="initAuth(startInventory)" onerror="initAuth(startInventory)"></script>
 </body>
 </html>
