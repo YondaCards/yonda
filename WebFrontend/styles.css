@@ -89,3 +89,30 @@ input::placeholder { color: oklch(0.72 0.005 250); }
 .sale-sheet .primary-btn { flex-shrink: 0; }
 .sale-sheet .primary-btn:disabled { opacity: 0.45; }
 .sale-toast { position: absolute; left: 16px; right: 16px; top: 12px; z-index: 30; padding: 12px 14px; border-radius: 12px; background: oklch(0.3 0.06 150); color: white; font-size: 13.5px; font-weight: 600; box-shadow: 0 6px 20px oklch(0.2 0.01 250 / 0.2); }
+
+/* ── Расход (A+) ── */
+.exp-label { font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: oklch(0.55 0.01 250); margin: 14px 0 7px; }
+.exp-muted { text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; color: oklch(0.55 0.01 250); }
+.exp-amount { width: 100%; border: none; border-bottom: 2px solid oklch(0.92 0.005 250); font-size: 34px; font-weight: 800; padding: 4px 0; outline: none; background: transparent; color: oklch(0.2 0.01 250); font-family: inherit; }
+.exp-amount:focus { border-color: oklch(0.45 0.14 220); }
+.exp-amount::placeholder { color: oklch(0.82 0.005 250); }
+.exp-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.exp-chips .sale-chip { flex-shrink: 1; }
+.exp-drop { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: white; border: 1.5px solid oklch(0.92 0.005 250); border-radius: 12px; box-shadow: 0 8px 24px oklch(0.2 0.01 250 / .15); z-index: 5; overflow: hidden; }
+.exp-drop button { display: block; width: 100%; text-align: left; border: none; border-bottom: 1px solid oklch(0.94 0.005 250); background: white; padding: 10px 12px; font: inherit; color: oklch(0.2 0.01 250); }
+.exp-drop button:last-child { border-bottom: none; }
+.exp-drop b { display: block; font-size: 14px; }
+.exp-drop small { color: oklch(0.55 0.01 250); font-size: 12px; }
+.exp-warn { margin-top: 8px; background: oklch(0.96 0.04 60); color: oklch(0.45 0.12 50); border-radius: 10px; padding: 9px 11px; font-size: 12.5px; font-weight: 600; }
+.exp-cats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.exp-cats button { border: 1.5px solid oklch(0.92 0.005 250); background: white; border-radius: 11px; padding: 9px 4px; font-size: 12px; font-weight: 700; color: oklch(0.2 0.01 250); line-height: 1.2; min-height: 44px; font-family: inherit; }
+.exp-cats button.on { background: oklch(0.45 0.14 220); border-color: oklch(0.45 0.14 220); color: white; }
+.exp-row { display: flex; align-items: center; gap: 10px; width: 100%; border: none; border-bottom: 1px solid oklch(0.94 0.005 250); background: none; padding: 13px 2px; font: inherit; color: oklch(0.2 0.01 250); text-align: left; }
+.exp-row span { color: oklch(0.55 0.01 250); font-size: 13.5px; min-width: 84px; }
+.exp-row b { flex: 1; font-size: 14.5px; }
+.exp-row b small { color: oklch(0.55 0.01 250); font-weight: 600; font-size: 12px; }
+.exp-row i { font-style: normal; color: oklch(0.55 0.01 250); font-size: 18px; }
+.exp-row.on b, .exp-row.on i { color: oklch(0.45 0.14 220); }
+.exp-recent { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid oklch(0.94 0.005 250); font-size: 13.5px; }
+.exp-recent small { display: block; color: oklch(0.55 0.01 250); font-size: 12px; }
+.exp-recent button { display: block; margin-left: auto; border: none; background: none; color: oklch(0.45 0.14 220); font-weight: 700; font-size: 12.5px; padding: 3px 0; font-family: inherit; }

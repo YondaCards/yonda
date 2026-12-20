@@ -4,193 +4,311 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yonda — Расход</title>
-<link rel="stylesheet" href="styles.css?v=11">
+<link rel="stylesheet" href="styles.css?v=12">
 </head>
 <body>
   <div id="app"></div>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js"></script>
-  <script src="api.js?v=14"></script>
+  <script src="api.js?v=15"></script>
   <script>
+    // Экран «Расход» (вариант A+): «на что» с подсказками из прошлых расходов →
+    // сумма → категория и оплата свёрнутыми строками → «Записать».
+    var DEFAULT_PAYMENT = 'Личная карта';
+    var HINTS_KEY = 'yonda_expenseHints';
     var state = {
-      categories: null,        // string[] from "Справочники" column G — fetched, not hardcoded
-      categoriesError: null,
-      paymentTypes: null,      // {type, account}[] from "Справочники" (Счета, D:E) — same source sales.html uses; only .type is ever shown
-      paymentTypesError: null,
-      category: null,
-      amount: '',
-      paymentType: null,
-      note: '',
+      categories: null, categoriesError: null,     // «Справочники» G
+      paymentTypes: null, paymentTypesError: null, // {type, account}[]
+      hints: null,                                  // {hints, recent, balances} с сервера
+      note: '', amount: '', category: null, paymentType: null,
+      known: null,          // выбранная подсказка — её прошлые суммы под полем суммы
+      pick: null,           // раскрытая строка: 'cat' | 'pay'
+      dropOpen: false,
       submitting: false,
-      screen: 'form',
-      confirm: null
+      toast: null
     };
 
     function render() {
       var app = document.getElementById('app');
-      if (state.screen === 'form') { app.innerHTML = renderForm(); bindForm(); return; }
-      if (state.screen === 'confirm') { app.innerHTML = renderConfirm(); bindConfirm(); return; }
+      app.innerHTML = renderForm();
+      bindForm();
     }
 
-    function fmtSum(n) { return Math.round(n).toLocaleString('ru-RU') + ' сум'; }
+    function fmtSum(n) { return moneyText(n) + ' сум'; }
+    function amountNum() { var d = moneyDigits(state.amount); return isNaN(d) ? 0 : d; }
+    function canSubmit() { return !!(state.category && state.paymentType && amountNum() > 0 && !state.submitting); }
+    function hintList() { return (state.hints && state.hints.hints) || []; }
+    function noteKey(s) { return String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim().replace(/[.,;:!]+$/, ''); }
+    function balanceOf(type) { var b = state.hints && state.hints.balances; return b && type in b ? b[type] : null; }
 
-    function isAmountValid() {
-      var amt = Number(state.amount);
-      return state.amount !== '' && isFinite(amt) && amt > 0;
+    // Категории: сначала те, что вы чаще используете, потом остальные по порядку справочника.
+    function orderedCategories() {
+      var used = {};
+      hintList().forEach(function (h) { used[h.category] = (used[h.category] || 0) + h.count; });
+      return (state.categories || []).slice().sort(function (a, b) {
+        return (used[b] || 0) - (used[a] || 0) || state.categories.indexOf(a) - state.categories.indexOf(b);
+      });
     }
 
-    function syncSubmitEnabled() {
-      var btn = document.getElementById('submit-expense');
-      if (!btn) return;
-      btn.disabled = !state.category || !state.paymentType || !isAmountValid() || state.submitting;
+    function matches(q) {
+      var k = noteKey(q);
+      if (!k) return [];
+      return hintList().filter(function (h) { var hk = noteKey(h.note); return hk.indexOf(k) !== -1 && hk !== k; }).slice(0, 5);
+    }
+
+    function applyHint(h) {
+      state.note = h.note;
+      if (!state.categories || state.categories.indexOf(h.category) !== -1) state.category = h.category;
+      if ((state.paymentTypes || []).some(function (p) { return p.type === h.paymentType; })) state.paymentType = h.paymentType;
+      state.known = h; state.pick = null; state.dropOpen = false;
+      if (h.fixed && !amountNum()) state.amount = String(h.amounts[0]);
+    }
+
+    // ── Части экрана, которые обновляются без перерисовки полей ввода ──
+    function dropHtml() {
+      var list = state.dropOpen ? matches(state.note) : [];
+      if (!list.length) return '';
+      return '<div class="exp-drop">' + list.map(function (h) {
+        return '<button data-hint="' + escapeAttr(h.note) + '"><b>' + escapeHtml(h.note) + '</b><small>' + escapeHtml(h.category) + ' · ' + escapeHtml(h.paymentType) + ' · обычно ' + moneyText(h.amounts[0]) + '</small></button>';
+      }).join('') + '</div>';
+    }
+
+    function topChipsHtml() {
+      if (state.note.trim() || !hintList().length) return '';
+      return '<div class="exp-chips">' + hintList().slice(0, 6).map(function (h) {
+        return '<button class="sale-chip" data-hint="' + escapeAttr(h.note) + '">' + escapeHtml(h.note) + '</button>';
+      }).join('') + '</div>';
+    }
+
+    function amountChipsHtml() {
+      if (!state.known) return '';
+      var cur = amountNum();
+      var list = state.known.amounts.filter(function (a) { return a !== cur; });
+      if (!list.length) return '';
+      return '<div class="exp-chips"><span class="exp-muted">прошлые:</span>' + list.map(function (a) {
+        return '<button class="sale-chip sub" data-amt="' + a + '">' + moneyText(a) + '</button>';
+      }).join('') + '</div>';
+    }
+
+    function warnHtml() {
+      var bal = balanceOf(state.paymentType), amt = amountNum();
+      if (bal === null || !amt || amt <= bal) return '';
+      return '<div class="exp-warn">На «' + escapeHtml(state.paymentType) + '» по учёту только ' + fmtSum(bal) + ' — проверьте способ оплаты</div>';
+    }
+
+    function metaHtml() {
+      var html = '';
+      if (state.categoriesError) {
+        html += '<div class="spinner">Не удалось загрузить категории.</div><button class="btn-ghost" id="retry-categories">Повторить</button>';
+      } else if (state.categories === null) {
+        html += '<div class="spinner">Загрузка категорий…</div>';
+      } else if (state.pick === 'cat' || !state.category) {
+        html += '<div class="exp-label">Категория' + (state.category ? '' : ' <span class="exp-muted">— выберите</span>') + '</div><div class="exp-cats">' +
+          orderedCategories().map(function (c) { return '<button class="' + (state.category === c ? 'on' : '') + '" data-cat="' + escapeAttr(c) + '">' + escapeHtml(c) + '</button>'; }).join('') + '</div>';
+      } else {
+        html += '<button class="exp-row" data-pick="cat"><span>Категория</span><b>' + escapeHtml(state.category) + '</b><i>›</i></button>';
+      }
+      if (state.paymentTypesError) {
+        html += '<div class="spinner">Не удалось загрузить типы оплаты.</div><button class="btn-ghost" id="retry-payment-types">Повторить</button>';
+      } else if (state.paymentTypes === null) {
+        html += '<div class="spinner">Загрузка…</div>';
+      } else if (state.pick === 'pay' || !state.paymentType) {
+        html += '<div class="exp-label">Оплата</div>' + state.paymentTypes.map(function (p) {
+          var bal = balanceOf(p.type), on = state.paymentType === p.type;
+          return '<button class="exp-row' + (on ? ' on' : '') + '" data-payment="' + escapeAttr(p.type) + '"><span>' + escapeHtml(p.type) + '</span><b>' + (bal === null ? '' : moneyText(bal)) + '</b><i>' + (on ? '✓' : '') + '</i></button>';
+        }).join('');
+      } else {
+        var bal = balanceOf(state.paymentType);
+        html += '<button class="exp-row" data-pick="pay"><span>Оплата</span><b>' + escapeHtml(state.paymentType) + (bal === null ? '' : ' <small>· остаток ' + moneyText(bal) + '</small>') + '</b><i>›</i></button>';
+      }
+      return html;
+    }
+
+    function recentHtml() {
+      var list = (state.hints && state.hints.recent) || [];
+      if (!list.length) return '';
+      return '<div class="exp-label" style="margin-top:22px;">Недавние</div>' + list.map(function (r, i) {
+        return '<div class="exp-recent"><div><b>' + escapeHtml(r.note || r.category) + '</b><small>' + escapeHtml(r.category) + ' · ' + escapeHtml(r.paymentType) + ' · ' + whenText(r.ms) + '</small></div>' +
+          '<div style="text-align:right;"><b>' + moneyText(r.amount) + '</b><button data-repeat="' + i + '">↻ повторить</button></div></div>';
+      }).join('');
+    }
+
+    function whenText(ms) {
+      if (!ms) return '';
+      var d = new Date(ms), now = new Date();
+      var day = function (x) { return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+      var diff = Math.round((day(now) - day(d)) / 86400000);
+      var hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      if (diff === 0) return 'сегодня ' + hm;
+      if (diff === 1) return 'вчера ' + hm;
+      return ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2);
+    }
+
+    function submitLabel() {
+      if (state.submitting) return 'Записываем…';
+      return canSubmit() ? 'Записать · ' + moneyText(amountNum()) + ' · ' + escapeHtml(state.paymentType) : 'Записать расход';
     }
 
     function renderForm() {
-      var categorySection;
-      if (state.categoriesError) {
-        categorySection = '<div class="spinner">Не удалось загрузить категории расхода.</div>' +
-          '<button class="btn-ghost" id="retry-categories">Повторить</button>';
-      } else if (state.categories === null) {
-        categorySection = '<div class="spinner">Загрузка…</div>';
-      } else if (state.categories.length === 0) {
-        categorySection = '<div class="spinner">Список категорий пуст — проверьте «Справочники», столбец G.</div>';
-      } else {
-        categorySection = '<div class="chip-row">' + state.categories.map(function (c) {
-          return '<button class="chip' + (state.category === c ? ' selected' : '') + '" data-category="' + escapeAttr(c) + '">' + escapeHtml(c) + '</button>';
-        }).join('') + '</div>';
-      }
-
-      var paymentSection;
-      if (state.paymentTypesError) {
-        paymentSection = '<div class="spinner">Не удалось загрузить типы оплаты.</div>' +
-          '<button class="btn-ghost" id="retry-payment-types">Повторить</button>';
-      } else if (state.paymentTypes === null) {
-        paymentSection = '<div class="spinner">Загрузка…</div>';
-      } else if (state.paymentTypes.length === 0) {
-        paymentSection = '<div class="spinner">Список типов оплаты пуст — проверьте «Справочники» (Счета, D:E).</div>';
-      } else {
-        paymentSection = '<div class="chip-row">' + state.paymentTypes.map(function (p) {
-          return '<button class="chip' + (state.paymentType === p.type ? ' selected' : '') + '" data-payment="' + escapeAttr(p.type) + '">' + escapeHtml(p.type) + '</button>';
-        }).join('') + '</div>';
-      }
-
       return '' +
-        '<div class="screen">' +
+        '<div class="screen" style="position:relative;">' +
+          (state.toast ? '<div class="sale-toast">' + escapeHtml(state.toast) + '</div>' : '') +
           '<div class="header"><div class="title">Расход</div></div>' +
-          '<div class="list">' +
-            '<div style="font-size:13px;font-weight:700;margin:10px 0 8px;">Категория</div>' +
-            categorySection +
-            '<div style="font-size:13px;font-weight:700;margin:18px 0 8px;">Сумма</div>' +
-            '<input class="name-input" style="width:100%;" type="text" inputmode="numeric" data-money placeholder="Сумма" id="amount-input" value="' + (state.amount ? moneyText(state.amount) : '') + '">' +
-            '<div style="font-size:13px;font-weight:700;margin:18px 0 8px;">Оплата</div>' +
-            paymentSection +
-            '<div style="font-size:13px;font-weight:700;margin:18px 0 8px;">Примечание</div>' +
-            '<input class="name-input" style="width:100%;" type="text" placeholder="Необязательно" id="note-input" value="' + escapeAttr(state.note) + '">' +
+          '<div class="list" id="exp-list">' +
+            '<div class="exp-label">На что</div>' +
+            '<div style="position:relative;"><input class="name-input" style="width:100%;" type="text" autocomplete="off" placeholder="Таргет, бумага, доставка…" id="note-input" value="' + escapeAttr(state.note) + '">' +
+            '<div id="exp-drop">' + dropHtml() + '</div></div>' +
+            '<div id="exp-top">' + topChipsHtml() + '</div>' +
+            '<div class="exp-label">Сумма</div>' +
+            '<input class="exp-amount" type="text" inputmode="numeric" data-money placeholder="0" id="amount-input" value="' + (amountNum() ? moneyText(amountNum()) : '') + '">' +
+            '<div id="exp-amts">' + amountChipsHtml() + '</div>' +
+            '<div id="exp-warn">' + warnHtml() + '</div>' +
+            '<div id="exp-meta" style="margin-top:8px;">' + metaHtml() + '</div>' +
+            '<div id="exp-recent">' + recentHtml() + '</div>' +
           '</div>' +
-          bottomDockHtml('expense', '<button class="primary-btn" id="submit-expense"' + (!state.category || !state.paymentType || !isAmountValid() || state.submitting ? ' disabled' : '') + '>' + (state.submitting ? 'Записываем…' : 'Записать расход') + '</button>') +
+          bottomDockHtml('expense', '<button class="primary-btn" id="submit-expense"' + (canSubmit() ? '' : ' disabled') + '>' + submitLabel() + '</button>') +
         '</div>';
+    }
+
+    // Обновляет всё, кроме полей ввода, — фокус и курсор не сбиваются при наборе.
+    function refreshParts() {
+      var set = function (id, html) { var el = document.getElementById(id); if (el) el.innerHTML = html; };
+      set('exp-drop', dropHtml()); set('exp-top', topChipsHtml()); set('exp-amts', amountChipsHtml());
+      set('exp-warn', warnHtml()); set('exp-meta', metaHtml()); set('exp-recent', recentHtml());
+      var btn = document.getElementById('submit-expense');
+      if (btn) { btn.disabled = !canSubmit(); btn.innerHTML = submitLabel(); }
+      bindParts();
+    }
+
+    function syncAmountInput() {
+      var a = document.getElementById('amount-input');
+      if (a) a.value = amountNum() ? moneyText(amountNum()) : '';
+    }
+
+    function bindParts() {
+      var app = document.getElementById('app');
+      // mousedown без фокуса: нажатие на подсказку не закрывает её через blur поля.
+      var tap = function (sel, fn) {
+        app.querySelectorAll(sel).forEach(function (b) {
+          b.onmousedown = function (e) { e.preventDefault(); };
+          b.onclick = function () { fn(b); };
+        });
+      };
+      tap('[data-hint]', function (b) {
+        var h = hintList().filter(function (x) { return x.note === b.getAttribute('data-hint'); })[0];
+        if (!h) return;
+        applyHint(h);
+        document.getElementById('note-input').value = state.note;
+        syncAmountInput(); refreshParts();
+        if (!amountNum()) document.getElementById('amount-input').focus();
+      });
+      tap('[data-amt]', function (b) { state.amount = b.getAttribute('data-amt'); syncAmountInput(); refreshParts(); });
+      tap('[data-pick]', function (b) { var p = b.getAttribute('data-pick'); state.pick = state.pick === p ? null : p; refreshParts(); });
+      tap('[data-cat]', function (b) { state.category = b.getAttribute('data-cat'); state.pick = null; refreshParts(); });
+      tap('[data-payment]', function (b) { state.paymentType = b.getAttribute('data-payment'); state.pick = null; refreshParts(); });
+      tap('[data-repeat]', function (b) {
+        var r = state.hints.recent[Number(b.getAttribute('data-repeat'))];
+        state.note = r.note; state.amount = String(r.amount); state.category = r.category; state.pick = null;
+        if ((state.paymentTypes || []).some(function (p) { return p.type === r.paymentType; })) state.paymentType = r.paymentType;
+        state.known = hintList().filter(function (h) { return noteKey(h.note) === noteKey(r.note); })[0] || null;
+        document.getElementById('note-input').value = state.note;
+        syncAmountInput(); refreshParts();
+        document.getElementById('exp-list').scrollTop = 0;
+      });
+      var rc = document.getElementById('retry-categories'); if (rc) rc.onclick = loadCategories;
+      var rp = document.getElementById('retry-payment-types'); if (rp) rp.onclick = loadPaymentTypes;
     }
 
     function bindForm() {
-      document.querySelectorAll('[data-category]').forEach(function (btn) {
-        btn.onclick = function () { state.category = btn.getAttribute('data-category'); render(); };
+      var note = document.getElementById('note-input');
+      note.oninput = function () {
+        state.note = note.value; state.dropOpen = true;
+        // Написали ровно то, что уже было, — подставляем категорию и оплату.
+        var exact = hintList().filter(function (h) { return noteKey(h.note) === noteKey(note.value); })[0];
+        if (exact) { var keep = state.note; applyHint(exact); state.note = keep; state.dropOpen = true; syncAmountInput(); }
+        else state.known = null;
+        refreshParts();
+      };
+      note.onfocus = function () { state.dropOpen = true; refreshParts(); };
+      note.onblur = function () { state.dropOpen = false; var d = document.getElementById('exp-drop'); if (d) d.innerHTML = ''; };
+      var amount = document.getElementById('amount-input');
+      bindMoneyInput(amount);
+      amount.addEventListener('input', function () {
+        state.amount = String(moneyDigits(amount.value) || '');
+        ['exp-amts', 'exp-warn'].forEach(function (id) { document.getElementById(id).innerHTML = id === 'exp-amts' ? amountChipsHtml() : warnHtml(); });
+        var btn = document.getElementById('submit-expense'); btn.disabled = !canSubmit(); btn.innerHTML = submitLabel();
+        bindParts();
       });
-      document.querySelectorAll('[data-payment]').forEach(function (btn) {
-        btn.onclick = function () { state.paymentType = btn.getAttribute('data-payment'); render(); };
-      });
-
-      // Deliberately do NOT call render() from these two handlers: this
-      // screen also has chip buttons whose click handlers DO call render(),
-      // which rebuilds the whole screen via innerHTML. If amount/note typing
-      // also triggered a full render on every keystroke, the input would be
-      // replaced (and focus dropped) after every character — and if it did
-      // NOT keep state in sync, a chip click mid-typing would wipe out
-      // whatever had been typed. Keeping state in sync without re-rendering
-      // solves both: focus survives typing, and any later chip-triggered
-      // render restores the typed value via the value="..." attribute above.
-      var amountInput = document.getElementById('amount-input');
-      // Пробелы между тысячами ставятся при наборе; в state — только цифры.
-      bindMoneyInput(amountInput);
-      if (amountInput) amountInput.oninput = function () { var d = moneyDigits(amountInput.value); state.amount = isNaN(d) ? '' : String(d); syncSubmitEnabled(); };
-      var noteInput = document.getElementById('note-input');
-      if (noteInput) noteInput.oninput = function () { state.note = noteInput.value; };
-
-      var submitBtn = document.getElementById('submit-expense');
-      if (submitBtn) submitBtn.onclick = onSubmitExpense;
-      var retryCategories = document.getElementById('retry-categories');
-      if (retryCategories) retryCategories.onclick = loadCategories;
-      var retryPaymentTypes = document.getElementById('retry-payment-types');
-      if (retryPaymentTypes) retryPaymentTypes.onclick = loadPaymentTypes;
-
-      syncSubmitEnabled();
+      document.getElementById('submit-expense').onclick = onSubmitExpense;
+      bindParts();
     }
 
     function onSubmitExpense() {
-      if (!state.category || !state.paymentType || state.submitting) return;
-      var amount = Number(state.amount);
-      if (!state.amount || isNaN(amount) || amount <= 0) {
-        alert('Введите сумму больше 0.');
-        return;
-      }
-      state.submitting = true;
-      render();
-      apiPost('submitExpense', { category: state.category, amount: amount, paymentType: state.paymentType, note: state.note })
+      if (!canSubmit()) return;
+      var amount = amountNum();
+      var sent = { category: state.category, amount: amount, paymentType: state.paymentType, note: state.note.trim() };
+      state.submitting = true; refreshParts();
+      apiPost('submitExpense', sent)
         .then(function () {
-          state.confirm = { category: state.category, amount: amount, paymentType: state.paymentType };
-          state.submitting = false;
-          state.screen = 'confirm';
-          render();
+          if (state.hints) {
+            state.hints.recent = [{ note: sent.note, category: sent.category, paymentType: sent.paymentType, amount: amount, ms: Date.now() }].concat(state.hints.recent || []).slice(0, 3);
+            if (state.hints.balances && sent.paymentType in state.hints.balances) state.hints.balances[sent.paymentType] -= amount;
+          }
+          state.note = ''; state.amount = ''; state.category = null; state.known = null; state.pick = null; state.submitting = false;
+          state.paymentType = defaultPayment();
+          showToast('✓ Записано: ' + (sent.note || sent.category) + ' · ' + fmtSum(amount) + ' · ' + sent.paymentType);
+          loadHints(); // подсказки и остатки — уже с этим расходом
         })
-        .catch(function (err) {
-          state.submitting = false;
-          render();
-          onError(err);
-        });
+        .catch(function (err) { state.submitting = false; refreshParts(); onError(err); });
     }
 
-    function renderConfirm() {
-      return '' +
-        '<div class="screen">' +
-          '<div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:40px 20px 22px;">' +
-            '<div style="width:52px;height:52px;border-radius:50%;background:oklch(0.93 0.05 145);display:flex;align-items:center;justify-content:center;">' + checkIcon() + '</div>' +
-            '<div style="font-size:18px;font-weight:800;">Расход записан</div>' +
-            '<div style="font-size:22px;font-weight:800;">' + fmtSum(state.confirm.amount) + '</div>' +
-            '<div style="font-size:13px;color:oklch(0.55 0.01 250);text-align:center;">' + escapeHtml(state.confirm.category) + ' · ' + escapeHtml(state.confirm.paymentType) + '</div>' +
-          '</div>' +
-          '<div class="footer" style="border-top:none;"><button class="dark-btn" id="new-expense">Новый расход</button></div>' +
-        '</div>';
+    function showToast(text) {
+      state.toast = text; render();
+      clearTimeout(showToast.t);
+      showToast.t = setTimeout(function () { state.toast = null; var el = document.querySelector('.sale-toast'); if (el) el.remove(); }, 3500);
     }
 
-    function bindConfirm() {
-      document.getElementById('new-expense').onclick = function () {
-        var paymentType = state.paymentType;
-        state = { categories: state.categories, categoriesError: null, paymentTypes: state.paymentTypes, paymentTypesError: null, category: null, amount: '', paymentType: paymentType, note: '', submitting: false, screen: 'form', confirm: null };
-        render();
-      };
+    function defaultPayment() {
+      var list = state.paymentTypes || [];
+      if (list.some(function (p) { return p.type === DEFAULT_PAYMENT; })) return DEFAULT_PAYMENT;
+      return list.length ? list[0].type : null;
     }
 
     function loadCategories() {
       state.categoriesError = null;
-      render();
       apiGetCached('getExpenseCategories', {}, 'yonda_ref_expenseCategories')
-        .then(function (categories) { state.categories = categories; render(); })
+        .then(function (categories) { state.categories = categories; refreshParts(); })
         .catch(function (err) {
           if (isTokenAuthError(err)) { onError(err); return; }
-          state.categoriesError = true;
-          render();
+          state.categoriesError = true; refreshParts();
         });
     }
 
     function loadPaymentTypes() {
       state.paymentTypesError = null;
-      render();
       apiGetCached('getPaymentTypes', { purpose: 'expense' }, 'yonda_ref_paymentTypes_expense')
-        .then(function (types) { state.paymentTypes = types; render(); })
+        .then(function (types) {
+          state.paymentTypes = types;
+          if (!state.paymentType) state.paymentType = defaultPayment();
+          refreshParts();
+        })
         .catch(function (err) {
           if (isTokenAuthError(err)) { onError(err); return; }
-          state.paymentTypesError = true;
-          render();
+          state.paymentTypesError = true; refreshParts();
         });
+    }
+
+    // Подсказки: сначала прошлая копия (сразу), потом свежие с сервера. Ошибка — просто без подсказок.
+    function loadHints() {
+      try { var c = localStorage.getItem(HINTS_KEY); if (c && !state.hints) { state.hints = JSON.parse(c); refreshParts(); } } catch (e) {}
+      apiGet('getExpenseHints', {})
+        .then(function (data) {
+          state.hints = data;
+          try { localStorage.setItem(HINTS_KEY, JSON.stringify(data)); } catch (e) {}
+          if (state.known) state.known = hintList().filter(function (h) { return noteKey(h.note) === noteKey(state.known.note); })[0] || state.known;
+          refreshParts();
+        })
+        .catch(function (err) { if (isTokenAuthError(err)) onError(err); });
     }
 
     function onError(err) {
@@ -204,7 +322,6 @@
 
     function escapeHtml(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
     function escapeAttr(s) { return escapeHtml(s).replace(/"/g, '&quot;'); }
-    function checkIcon() { return '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="oklch(0.4 0.14 145)" stroke-width="2.4"><path d="M5 13l4 4L19 7"></path></svg>'; }
 
     function renderSignedOut() {
       document.getElementById('app').innerHTML = '<div class="signin-wrap"><div style="font-size:16px;font-weight:700;">Войдите, чтобы продолжить</div><div id="signin-button"></div></div>';
@@ -214,6 +331,7 @@
       render();
       loadCategories();
       loadPaymentTypes();
+      loadHints();
     }
 
     renderSignedOut();
