@@ -61,6 +61,19 @@ function periodRange(mode, offset, today) {
   return { from: day, to: day, label: offset === 0 ? 'Сегодня' : offset === 1 ? 'Вчера' : sub, sub: sub };
 }
 
+// Свой период: from/to — 'YYYY-MM-DD' включительно; перепутанные даты меняются местами.
+function customRange(from, to, today) {
+  if (from > to) { var x = from; from = to; to = x; }
+  var year = today.slice(0, 4);
+  function d(iso) { return dayMonth(iso) + (iso.slice(0, 4) !== year ? ' ' + iso.slice(0, 4) : ''); }
+  var label = from === to ? d(from) : d(from) + ' – ' + d(to);
+  return { from: from, to: to, label: label, sub: label };
+}
+
+function currentRange(today) {
+  return pnlView.mode === 'custom' ? customRange(pnlView.from, pnlView.to, today) : periodRange(pnlView.mode, pnlView.offset, today);
+}
+
 function sumPnl(pnlDays, from, to) {
   var r = { sales: 0, income: 0, expense: 0, qty: 0, checks: 0, items: {} };
   (pnlDays || []).forEach(function (d) {
@@ -75,13 +88,13 @@ function sumPnl(pnlDays, from, to) {
 
 function dashPnlHtml(data) {
   var today = data.today.date;
-  var range = periodRange(pnlView.mode, pnlView.offset, today);
+  var range = currentRange(today);
   var t = data.pnlDays ? sumPnl(data.pnlDays, range.from, range.to)
     : { sales: data.today.sales, income: data.today.income, revenue: data.today.revenue, expense: data.today.expense, profit: data.today.profit, qty: data.today.salesQty };
   var earliest = data.pnlDays && data.pnlDays.length ? data.pnlDays[0].date : today;
   var canBack = !!data.pnlDays && range.from > earliest;
   var canFwd = pnlView.offset > 0;
-  var seg = [['day', 'День'], ['week', 'Неделя'], ['month', 'Месяц']].map(function (m) {
+  var seg = [['day', 'День'], ['week', 'Неделя'], ['month', 'Месяц'], ['custom', 'Период']].map(function (m) {
     var on = pnlView.mode === m[0];
     return '<button type="button" data-pnl-mode="' + m[0] + '" style="flex:1;border:none;padding:7px 0;border-radius:8px;font-size:13px;font-weight:' + (on ? 800 : 600) + ';' +
       'background:' + (on ? '#fff' : 'transparent') + ';color:' + (on ? 'oklch(0.2 0.01 250)' : MUTED) + ';' + (on ? 'box-shadow:0 0 0 1px oklch(0.9 0.005 250);' : '') + '">' + m[1] + '</button>';
@@ -90,18 +103,41 @@ function dashPnlHtml(data) {
     return '<button type="button" data-pnl-step="' + dir + '" aria-label="' + (dir < 0 ? 'Раньше' : 'Позже') + '"' + (enabled ? '' : ' disabled') +
       ' style="width:36px;height:36px;border-radius:9px;border:1px solid oklch(0.9 0.005 250);background:#fff;font-size:18px;line-height:1;color:' + (enabled ? 'oklch(0.2 0.01 250)' : 'oklch(0.85 0.005 250)') + ';">' + (dir < 0 ? '‹' : '›') + '</button>';
   }
-  return dashCard(
-    '<div style="display:flex;gap:4px;padding:3px;border-radius:10px;background:oklch(0.96 0.003 250);margin-bottom:12px;">' + seg + '</div>' +
-    '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">' + arrow(-1, canBack) +
+  var dateCss = 'flex:1;min-width:0;height:38px;border-radius:9px;border:1px solid oklch(0.9 0.005 250);background:#fff;padding:0 8px;font-size:14px;font-family:inherit;color:oklch(0.2 0.01 250);';
+  var nav = pnlView.mode === 'custom'
+    ? '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:13px;color:' + MUTED + ';">с' +
+        '<input type="date" data-pnl-date="from" value="' + range.from + '" min="' + earliest + '" max="' + today + '" style="' + dateCss + '">по' +
+        '<input type="date" data-pnl-date="to" value="' + range.to + '" min="' + earliest + '" max="' + today + '" style="' + dateCss + '"></div>' +
+      '<div style="font-size:12.5px;color:' + MUTED + ';text-align:center;margin-bottom:12px;">' + dashEsc(range.label) + '</div>'
+    : '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">' + arrow(-1, canBack) +
       '<div style="flex:1;text-align:center;"><div style="font-size:15px;font-weight:800;">' + dashEsc(range.label) + '</div>' +
       (range.sub !== range.label ? '<div style="font-size:12px;color:' + MUTED + ';">' + dashEsc(range.sub) + '</div>' : '') + '</div>' +
-      arrow(1, canFwd) + '</div>' +
+      arrow(1, canFwd) + '</div>';
+  return dashCard(
+    '<div style="display:flex;gap:4px;padding:3px;border-radius:10px;background:oklch(0.96 0.003 250);margin-bottom:12px;">' + seg + '</div>' + nav +
     dashTodayBody(t));
 }
 
 function bindPnl(el, data) {
   el.querySelectorAll('[data-pnl-mode]').forEach(function (b) {
-    b.onclick = function () { pnlView = { mode: b.getAttribute('data-pnl-mode'), offset: 0 }; renderDashboardInto(el, data, ''); };
+    b.onclick = function () {
+      var mode = b.getAttribute('data-pnl-mode');
+      if (mode === 'custom') {
+        // Начало — текущий выбор (если это не «сегодня»), иначе с 1-го числа месяца.
+        var cur = currentRange(data.today.date);
+        var from = cur.from === cur.to ? data.today.date.slice(0, 8) + '01' : cur.from;
+        pnlView = { mode: 'custom', offset: 0, from: from, to: cur.to };
+      } else pnlView = { mode: mode, offset: 0 };
+      renderDashboardInto(el, data, '');
+    };
+  });
+  el.querySelectorAll('[data-pnl-date]').forEach(function (inp) {
+    inp.onchange = function () {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(inp.value)) return;
+      pnlView[inp.getAttribute('data-pnl-date')] = inp.value;
+      if (pnlView.from > pnlView.to) { var x = pnlView.from; pnlView.from = pnlView.to; pnlView.to = x; }
+      renderDashboardInto(el, data, '');
+    };
   });
   el.querySelectorAll('[data-pnl-step]').forEach(function (b) {
     b.onclick = function () {
@@ -286,7 +322,7 @@ function bindFlow(el, data, days) {
 }
 
 function renderDashboardInto(el, data, note) {
-  var range = periodRange(pnlView.mode, pnlView.offset, data.today.date);
+  var range = currentRange(data.today.date);
   var top = data.pnlDays ? dashTopHtml(sumPnl(data.pnlDays, range.from, range.to).items, range.label) : '';
   el.innerHTML = '<div style="display:flex;flex-direction:column;gap:12px;">' +
     (note ? '<div style="font-size:12px;color:' + MUTED + ';">' + note + '</div>' : '') +
@@ -317,5 +353,5 @@ function loadDashboard(el) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { periodRange: periodRange, sumPnl: sumPnl };
+  module.exports = { periodRange: periodRange, customRange: customRange, sumPnl: sumPnl };
 }
