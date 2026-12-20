@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yonda — Расход</title>
-<link rel="stylesheet" href="styles.css?v=12">
+<link rel="stylesheet" href="styles.css?v=13">
 </head>
 <body>
   <div id="app"></div>
@@ -24,6 +24,7 @@
       known: null,          // выбранная подсказка — её прошлые суммы под полем суммы
       pick: null,           // раскрытая строка: 'cat' | 'pay'
       dropOpen: false,
+      showAllRecent: false, // история: сначала 5, «Показать ещё» — все 20
       submitting: false,
       toast: null
     };
@@ -125,12 +126,15 @@
     }
 
     function recentHtml() {
-      var list = (state.hints && state.hints.recent) || [];
-      if (!list.length) return '';
-      return '<div class="exp-label" style="margin-top:22px;">Недавние</div>' + list.map(function (r, i) {
+      var all = (state.hints && state.hints.recent) || [];
+      if (!all.length) return '';
+      var list = state.showAllRecent ? all : all.slice(0, 5);
+      // Все расходы из таблицы; «повторить» — только для обычных (не автокомиссии, не сверка, не ноль).
+      return '<div class="exp-label" style="margin-top:22px;">История расходов</div>' + list.map(function (r, i) {
+        var auto = /^\[(авто|сверка)\]/i.test(r.note || '') || r.category === 'Корректировка' || !(r.amount > 0);
         return '<div class="exp-recent"><div><b>' + escapeHtml(r.note || r.category) + '</b><small>' + escapeHtml(r.category) + ' · ' + escapeHtml(r.paymentType) + ' · ' + whenText(r.ms) + '</small></div>' +
-          '<div style="text-align:right;"><b>' + moneyText(r.amount) + '</b><button data-repeat="' + i + '">↻ повторить</button></div></div>';
-      }).join('');
+          '<div style="text-align:right;white-space:nowrap;"><b>' + moneyText(r.amount) + '</b>' + (auto ? '' : '<button data-repeat="' + i + '">↻ повторить</button>') + '</div></div>';
+      }).join('') + (!state.showAllRecent && all.length > 5 ? '<button class="exp-more" id="recent-more">Показать ещё ' + (all.length - 5) + '</button>' : '');
     }
 
     function whenText(ms) {
@@ -215,6 +219,8 @@
         syncAmountInput(); refreshParts();
         document.getElementById('exp-list').scrollTop = 0;
       });
+      var more = document.getElementById('recent-more');
+      if (more) more.onclick = function () { state.showAllRecent = true; refreshParts(); };
       var rc = document.getElementById('retry-categories'); if (rc) rc.onclick = loadCategories;
       var rp = document.getElementById('retry-payment-types'); if (rp) rp.onclick = loadPaymentTypes;
     }
@@ -251,7 +257,7 @@
       apiPost('submitExpense', sent)
         .then(function () {
           if (state.hints) {
-            state.hints.recent = [{ note: sent.note, category: sent.category, paymentType: sent.paymentType, amount: amount, ms: Date.now() }].concat(state.hints.recent || []).slice(0, 3);
+            state.hints.recent = [{ note: sent.note, category: sent.category, paymentType: sent.paymentType, amount: amount, ms: Date.now() }].concat(state.hints.recent || []).slice(0, 20);
             if (state.hints.balances && sent.paymentType in state.hints.balances) state.hints.balances[sent.paymentType] -= amount;
           }
           state.note = ''; state.amount = ''; state.category = null; state.known = null; state.pick = null; state.submitting = false;

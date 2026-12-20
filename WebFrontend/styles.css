@@ -116,3 +116,4 @@ input::placeholder { color: oklch(0.72 0.005 250); }
 .exp-recent { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid oklch(0.94 0.005 250); font-size: 13.5px; }
 .exp-recent small { display: block; color: oklch(0.55 0.01 250); font-size: 12px; }
 .exp-recent button { display: block; margin-left: auto; border: none; background: none; color: oklch(0.45 0.14 220); font-weight: 700; font-size: 12.5px; padding: 3px 0; font-family: inherit; }
+.exp-more { width: 100%; margin-top: 8px; padding: 11px; border: 1.5px solid oklch(0.92 0.005 250); border-radius: 12px; background: white; color: oklch(0.45 0.14 220); font-weight: 700; font-size: 13.5px; font-family: inherit; }
