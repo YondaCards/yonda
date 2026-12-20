@@ -126,10 +126,10 @@
     }
 
     function recentHtml() {
-      var all = (state.hints && state.hints.recent) || [];
+      var all = ((state.hints && state.hints.recent) || []).filter(function (r) { return !/^\[авто\]/i.test(r.note || ''); });
       if (!all.length) return '';
       var list = state.showAllRecent ? all : all.slice(0, 5);
-      // Все расходы из таблицы; «повторить» — только для обычных (не автокомиссии, не сверка, не ноль).
+      // Все расходы из таблицы, кроме автокомиссий [авто]; «повторить» — только для обычных (не автокомиссии, не сверка, не ноль).
       return '<div class="exp-label" style="margin-top:22px;">История расходов</div>' + list.map(function (r, i) {
         var auto = /^\[(авто|сверка)\]/i.test(r.note || '') || r.category === 'Корректировка' || !(r.amount > 0);
         return '<div class="exp-recent"><div><b>' + escapeHtml(r.note || r.category) + '</b><small>' + escapeHtml(r.category) + ' · ' + escapeHtml(r.paymentType) + ' · ' + whenText(r.ms) + '</small></div>' +
