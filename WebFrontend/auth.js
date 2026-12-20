@@ -1,5 +1,29 @@
 var OAUTH_CLIENT_ID = '22070188465-imf7lr80pmn2jet92ddt4937nccabu24.apps.googleusercontent.com';
 var STORAGE_KEY = 'yonda_id_token';
+// Пропуск на 30 дней от сервера (вместо часового токена Google). В localStorage:
+// переживает закрытие вкладки и перезапуск иконки на экране iPhone.
+var SESSION_KEY = 'yonda_session_v1';
+var SESSION_RENEW_SEC = 7 * 86400; // за неделю до конца продлеваем в фоне
+
+function readSession_() {
+  try {
+    var s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+    return s && s.token && s.exp > Date.now() / 1000 + 60 ? s : null;
+  } catch (err) { return null; }
+}
+
+function saveSession_(data) {
+  if (!data || !data.session) return;
+  currentIdToken = data.session;
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify({ token: data.session, exp: data.exp })); } catch (err) {}
+}
+
+// Обменять текущий токен (Google или старый пропуск) на новый пропуск.
+// Сервер старой версии не знает createSession — тогда остаёмся на токене Google.
+function requestSession_() {
+  if (typeof apiGet !== 'function') return;
+  apiGet('createSession', {}).then(saveSession_).catch(function () {});
+}
 var currentIdToken = null;
 var authStarted = false;
 
@@ -41,6 +65,7 @@ function signOut() {
   }
   currentIdToken = null;
   try {
+    localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(STORAGE_KEY);
   } catch (err) {
     // Storage unavailable (e.g. private browsing) — nothing to clear, proceed anyway.
@@ -69,6 +94,13 @@ function initAuth(onSignedIn) {
     document.getElementById('app').innerHTML = '<div class="signin-wrap"><div style="font-size:15px;">Не удалось загрузить вход Google. Обновите страницу.</div></div>';
     return;
   }
+  var session = readSession_();
+  if (session) {
+    currentIdToken = session.token;
+    if (session.exp - Date.now() / 1000 < SESSION_RENEW_SEC) requestSession_();
+    onSignedIn();
+    return;
+  }
   var stored = null;
   try {
     stored = sessionStorage.getItem(STORAGE_KEY);
@@ -90,6 +122,7 @@ function initAuth(onSignedIn) {
         // Storage unavailable (e.g. private browsing) — keep the token in
         // memory only and let sign-in proceed regardless.
       }
+      requestSession_(); // в фоне: экран открывается сразу, пропуск подменит токен Google
       onSignedIn();
     }
   });
