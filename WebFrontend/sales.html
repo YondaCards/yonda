@@ -14,7 +14,6 @@
   <script src="trip.js?v=4"></script>
   <script src="catalog.js?v=4"></script>
   <script src="salelist.js?v=1"></script>
-  <script src="pointincome.js?v=2"></script>
   <script>
     // Любая ошибка скрипта — на экран, а не вечная «Загрузка…».
     window.addEventListener('error', function (e) {
@@ -227,7 +226,7 @@
       return '' +
         '<div class="screen sale-screen">' +
           '<div class="header" style="justify-content:space-between;border-bottom:none;padding-bottom:8px;"><div style="min-width:0;"><div class="title">Продажа</div>' + renderSaleLocationChip() + '</div>' +
-            '<div style="display:flex;gap:6px;flex-shrink:0;"><button id="open-point-income" style="white-space:nowrap;padding:7px 10px;border-radius:9px;border:1px solid oklch(0.88 0.005 250);background:white;font-size:13px;font-weight:600;">От точки</button>' +
+            '<div style="display:flex;gap:6px;flex-shrink:0;">' +
             '<button id="open-history" style="white-space:nowrap;padding:7px 12px;border-radius:9px;border:1px solid oklch(0.88 0.005 250);background:white;font-size:13px;font-weight:600;">История</button></div></div>' +
           '<div style="padding:0 20px 8px;"><input class="name-input" style="width:100%;" type="text" placeholder="Поиск товара" id="search-input" value="' + escapeAttr(state.search) + '"></div>' +
           chips +
@@ -296,8 +295,6 @@
       if (locationChip) locationChip.onclick = openSaleLocation; // пока каталог грузится, плашки нет
       var historyBtn = document.getElementById('open-history');
       if (historyBtn) historyBtn.onclick = openHistory;
-      var pointBtn = document.getElementById('open-point-income');
-      if (pointBtn) pointBtn.onclick = function () { openPointIncome(function () { state.screen = 'catalog'; render(); }); };
       var search = document.getElementById('search-input');
       if (search) search.oninput = function () {
         var pos = search.selectionStart;
