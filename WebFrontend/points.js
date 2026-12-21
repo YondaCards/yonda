@@ -45,7 +45,13 @@ function ptDefaults() {
 // Плитки — точки с записями за последние 6 месяцев.
 function ptVisiblePoints() {
   var d = PT.data, recent = d.months.slice(-6);
-  return d.points.filter(function (p) { return recent.some(function (m) { return p.byMonth[m]; }); });
+  var first = ['Teplo Store (TAS)', 'Teplo Store (SKD)']; // Ташкент, Самарканд — первыми, остальные как есть
+  var rank = function (p) { var i = first.indexOf(p.name); return i === -1 ? first.length : i; };
+  return d.points
+    .filter(function (p) { return recent.some(function (m) { return p.byMonth[m]; }); })
+    .map(function (p, i) { return { p: p, i: i }; })
+    .sort(function (a, b) { return rank(a.p) - rank(b.p) || a.i - b.i; })
+    .map(function (x) { return x.p; });
 }
 
 function ptHeader(title, sub, right) {
