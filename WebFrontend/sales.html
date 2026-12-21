@@ -227,6 +227,7 @@
         '<div class="screen sale-screen">' +
           '<div class="header" style="justify-content:space-between;border-bottom:none;padding-bottom:8px;"><div style="min-width:0;"><div class="title">Продажа</div>' + renderSaleLocationChip() + '</div>' +
             '<div style="display:flex;gap:6px;flex-shrink:0;">' +
+            '<button id="quick-service" style="white-space:nowrap;padding:7px 10px;border-radius:9px;border:1px solid oklch(0.88 0.005 250);background:white;font-size:13px;font-weight:600;">+ Услуга</button>' +
             '<button id="open-history" style="white-space:nowrap;padding:7px 12px;border-radius:9px;border:1px solid oklch(0.88 0.005 250);background:white;font-size:13px;font-weight:600;">История</button></div></div>' +
           '<div style="padding:0 20px 8px;"><input class="name-input" style="width:100%;" type="text" placeholder="Поиск товара" id="search-input" value="' + escapeAttr(state.search) + '"></div>' +
           chips +
@@ -238,7 +239,8 @@
     }
 
     function renderCheckSheet() {
-      if (!state.cart.length) return '';
+      // Пустой чек показываем только ради формы услуги (кнопка «+ Услуга» в шапке).
+      if (!state.cart.length && !state.addingService) return '';
       var lines = state.cart.map(function (item) {
         var lineTotal = Math.round(Number(item.price) * Number(item.qty));
         var price;
@@ -286,7 +288,7 @@
           '<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:4px;"><div style="font-size:17px;font-weight:800;">Чек · ' + cartCount() + ' шт</div><button class="btn-ghost" id="close-check" style="background:oklch(0.96 0.004 250);color:inherit;">Свернуть</button></div>' +
           '<div id="check-lines" style="overflow-y:auto;min-height:0;flex:0 1 auto;">' + lines + service + '</div>' +
           totalBlock + pay +
-          '<button class="primary-btn" id="confirm-sale"' + (!state.paymentType || state.submitting ? ' disabled' : '') + '>' + escapeHtml(sellLabel) + '</button>' +
+          '<button class="primary-btn" id="confirm-sale"' + (!state.paymentType || state.submitting || !state.cart.length ? ' disabled' : '') + '>' + escapeHtml(sellLabel) + '</button>' +
         '</div>';
     }
 
@@ -311,12 +313,13 @@
       on('[data-qty-dec]', function (b) { changeQty(b.getAttribute('data-qty-dec'), -1); });
       on('[data-remove]', function (b) { var id = b.getAttribute('data-remove'); state.cart = state.cart.filter(function (i) { return i.id !== id; }); cartChanged(); if (!state.cart.length) state.sheet = false; });
       on('#open-check', function () { state.sheet = true; });
-      on('#close-check', function () { state.sheet = false; state.editingPriceId = null; state.editingTotal = false; });
-      on('#sheet-bg', function () { state.sheet = false; state.editingPriceId = null; state.editingTotal = false; });
+      on('#close-check', function () { state.sheet = false; state.editingPriceId = null; state.editingTotal = false; if (!state.cart.length) state.addingService = false; });
+      on('#sheet-bg', function () { state.sheet = false; state.editingPriceId = null; state.editingTotal = false; if (!state.cart.length) state.addingService = false; });
       on('[data-edit-price]', function (b) { state.editingPriceId = b.getAttribute('data-edit-price'); state.editingTotal = false; });
       on('[data-payment]', function (b) { state.paymentType = b.getAttribute('data-payment'); });
       on('#add-service', function () { state.addingService = true; });
-      on('#service-cancel', function () { state.addingService = false; });
+      on('#service-cancel', function () { state.addingService = false; if (!state.cart.length) state.sheet = false; });
+      on('#quick-service', function () { state.sheet = true; state.addingService = true; });
       on('#service-save', function () {
         var name = document.getElementById('service-name').value.trim();
         var price = moneyDigits(document.getElementById('service-price').value);
@@ -382,7 +385,7 @@
     }
 
     function onConfirmSale() {
-      if (!state.paymentType || state.submitting) return;
+      if (!state.paymentType || state.submitting || !state.cart.length) return;
       state.submitting = true;
       render();
       var total = effectiveTotal();
