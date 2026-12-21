@@ -59,7 +59,7 @@ function apiPost(action, body) {
 // Нижние вкладки — только на первых экранах разделов. Внутри шага (пересчёт,
 // оплата, подтверждение) их нет: там «Назад» и «Сохранить», чтобы случайное
 // нажатие на вкладку не сбросило набранное.
-var APP_VERSION = 17;
+var APP_VERSION = 18;
 var TABS = [
   { id: 'home', href: 'index.html', title: 'Главная', icon: '<path d="M5 12l-2 0l9 -9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"/>' },
   { id: 'sales', href: 'sales.html', title: 'Продажа', icon: '<path d="M6 19m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M17 19m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M17 17h-11v-14h-2"/><path d="M6 5l14 1l-1 7h-13"/>' },

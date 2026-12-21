@@ -10,12 +10,13 @@
   <div id="app"></div>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js?v=2"></script>
-  <script src="api.js?v=17"></script>
+  <script src="api.js?v=18"></script>
   <script>
     // Экран «Расход» (вариант A+): «на что» с подсказками из прошлых расходов →
     // сумма → категория и оплата свёрнутыми строками → «Записать».
     var DEFAULT_PAYMENT = 'Личная карта';
     var HINTS_KEY = 'yonda_expenseHints';
+    var RENT_CATEGORY = 'Аренда';
     var state = {
       categories: null, categoriesError: null,     // «Справочники» G
       paymentTypes: null, paymentTypesError: null, // {type, account}[]
@@ -25,6 +26,8 @@
       pick: null,           // раскрытая строка: 'cat' | 'pay'
       dropOpen: false,
       showAllRecent: false, // история: сначала 5, «Показать ещё» — все 20
+      rentPoints: null,     // точки с арендой из настроек: {name, rent}[]
+      point: null,          // точка, к которой относится расход «Аренда»
       submitting: false,
       toast: null
     };
@@ -108,6 +111,10 @@
           orderedCategories().map(function (c) { return '<button class="' + (state.category === c ? 'on' : '') + '" data-cat="' + escapeAttr(c) + '">' + escapeHtml(c) + '</button>'; }).join('') + '</div>';
       } else {
         html += '<button class="exp-row" data-pick="cat"><span>Категория</span><b>' + escapeHtml(state.category) + '</b><i>›</i></button>';
+      }
+      if (state.category === RENT_CATEGORY && state.rentPoints && state.rentPoints.length) {
+        html += '<div class="exp-label">Точка <span class="exp-muted">— для экрана «Точки»</span></div><div class="exp-cats">' +
+          state.rentPoints.map(function (p) { return '<button class="' + (state.point === p.name ? 'on' : '') + '" data-point="' + escapeAttr(p.name) + '">' + escapeHtml(p.name) + '</button>'; }).join('') + '</div>';
       }
       if (state.paymentTypesError) {
         html += '<div class="spinner">Не удалось загрузить типы оплаты.</div><button class="btn-ghost" id="retry-payment-types">Повторить</button>';
@@ -208,7 +215,14 @@
       });
       tap('[data-amt]', function (b) { state.amount = b.getAttribute('data-amt'); syncAmountInput(); refreshParts(); });
       tap('[data-pick]', function (b) { var p = b.getAttribute('data-pick'); state.pick = state.pick === p ? null : p; refreshParts(); });
-      tap('[data-cat]', function (b) { state.category = b.getAttribute('data-cat'); state.pick = null; refreshParts(); });
+      tap('[data-cat]', function (b) { state.category = b.getAttribute('data-cat'); state.pick = null; state.point = null; refreshParts(); });
+      tap('[data-point]', function (b) {
+        var name = b.getAttribute('data-point');
+        state.point = state.point === name ? null : name;
+        var p = (state.rentPoints || []).filter(function (x) { return x.name === state.point; })[0];
+        if (p && p.rent > 0 && !amountNum()) { state.amount = String(p.rent); syncAmountInput(); }
+        refreshParts();
+      });
       tap('[data-payment]', function (b) { state.paymentType = b.getAttribute('data-payment'); state.pick = null; refreshParts(); });
       tap('[data-repeat]', function (b) {
         var r = state.hints.recent[Number(b.getAttribute('data-repeat'))];
@@ -252,7 +266,9 @@
     function onSubmitExpense() {
       if (!canSubmit()) return;
       var amount = amountNum();
-      var sent = { category: state.category, amount: amount, paymentType: state.paymentType, note: state.note.trim() };
+      var note = state.note.trim();
+      if (state.category === RENT_CATEGORY && state.point) note = (note + ' [' + state.point + ']').trim();
+      var sent = { category: state.category, amount: amount, paymentType: state.paymentType, note: note };
       state.submitting = true; refreshParts();
       apiPost('submitExpense', sent)
         .then(function () {
@@ -260,7 +276,7 @@
             state.hints.recent = [{ note: sent.note, category: sent.category, paymentType: sent.paymentType, amount: amount, ms: Date.now() }].concat(state.hints.recent || []).slice(0, 20);
             if (state.hints.balances && sent.paymentType in state.hints.balances) state.hints.balances[sent.paymentType] -= amount;
           }
-          state.note = ''; state.amount = ''; state.category = null; state.known = null; state.pick = null; state.submitting = false;
+          state.note = ''; state.amount = ''; state.category = null; state.known = null; state.pick = null; state.submitting = false; state.point = null;
           state.paymentType = defaultPayment();
           showToast('✓ Записано: ' + (sent.note || sent.category) + ' · ' + fmtSum(amount) + ' · ' + sent.paymentType);
           loadHints(); // подсказки и остатки — уже с этим расходом
@@ -317,6 +333,16 @@
         .catch(function (err) { if (isTokenAuthError(err)) onError(err); });
     }
 
+    // Точки с арендой (настройки экрана «Точки»). Ошибка — просто без выбора точки.
+    function loadRentPoints() {
+      apiGetCached('getPointSettings', {}, 'yonda_pointSettings')
+        .then(function (d) {
+          state.rentPoints = ((d && d.points) || []).filter(function (p) { return p.rent > 0; });
+          refreshParts();
+        })
+        .catch(function (err) { if (isTokenAuthError(err)) onError(err); });
+    }
+
     function onError(err) {
       if (isTokenAuthError(err)) {
         if (!isTelegramMiniApp()) alert('Сессия истекла — войдите заново. Введённые данные будут потеряны.');
@@ -338,6 +364,7 @@
       loadCategories();
       loadPaymentTypes();
       loadHints();
+      loadRentPoints();
     }
 
     renderSignedOut();
