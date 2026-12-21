@@ -184,3 +184,4 @@ input::placeholder { color: oklch(0.72 0.005 250); }
 .gd-toast { position: fixed; left: 16px; right: 16px; bottom: calc(150px + env(safe-area-inset-bottom, 0px)); background: oklch(0.25 0.01 250); color: white; border-radius: 13px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; z-index: 30; }
 .gd-toast button { border: none; background: none; color: oklch(0.8 0.1 220); font-weight: 800; font-size: 14px; }
 .gd-screen .primary-btn:disabled { opacity: 0.45; }
+.primary-btn:disabled { opacity: 0.45; }
