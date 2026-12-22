@@ -124,7 +124,6 @@ function onSubmitMoney() {
   state.submitting = true; mRefresh();
   apiPost(action, sent).then(function () {
     state.submitting = false;
-    if (state.hints) state.hints.moneyRecent = [item].concat(state.hints.moneyRecent || []).slice(0, 20);
     if (income) {
       state.inc = { note: '', amount: '', category: null, paymentType: null };
       showToast('✓ Доход записан: ' + (sent.note || sent.category) + ' · ' + moneyText(sent.amount) + ' сум · ' + sent.paymentType);
@@ -132,7 +131,8 @@ function onSubmitMoney() {
       state.tr = { amount: '', from: null, to: null, comm: '', commMode: mTr().commMode };
       showToast('✓ Перевод: ' + sent.from + ' → ' + sent.to + ' · ' + moneyText(sent.amount) + ' сум' + (sent.commission ? ', комиссия ' + moneyText(sent.commission) : ''));
     }
-    loadHints(); // остатки и история — уже с этой записью
+    loadHints(); // остатки — уже с этой записью
+    loadHistory(hState().month);
   }).catch(function (err) { state.submitting = false; mRefresh(); onError(err); });
 }
 

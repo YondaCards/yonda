@@ -11,7 +11,8 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="auth.js?v=2"></script>
   <script src="api.js?v=19"></script>
-  <script src="money.js?v=1"></script>
+  <script src="money.js?v=2"></script>
+  <script src="history.js?v=1"></script>
   <script>
     // Вкладка «Деньги»: переключатель «Расход | Доход | Перевод».
     // Расход (вариант A+): «на что» с подсказками из прошлых расходов →
@@ -31,7 +32,6 @@
       known: null,          // выбранная подсказка — её прошлые суммы под полем суммы
       pick: null,           // раскрытая строка: 'cat' | 'pay'
       dropOpen: false,
-      showAllRecent: false, // история: сначала 5, «Показать ещё» — все 20
       rentPoints: null,     // точки с арендой из настроек: {name, rent}[]
       point: null,          // точка, к которой относится расход «Аренда»
       submitting: false,
@@ -40,9 +40,11 @@
 
     function render() {
       var app = document.getElementById('app');
+      if (state.edit && document.getElementById('e-amount')) eSync(); // не терять введённое в панели правки
       app.innerHTML = renderForm();
       bindModes();
       if (state.mode === 'expense') bindForm(); else bindMoney();
+      bindEdit();
     }
 
     function fmtSum(n) { return moneyText(n) + ' сум'; }
@@ -139,35 +141,7 @@
       return html;
     }
 
-    // Общая история: расходы (без автокомиссий [авто]), доходы, внесённые вручную, и переводы.
-    function historyItems() {
-      var exp = ((state.hints && state.hints.recent) || []).map(function (r, i) { return { kind: 'expense', ms: r.ms, r: r, i: i }; })
-        .filter(function (x) { return !/^\[авто\]/i.test(x.r.note || ''); });
-      var other = ((state.hints && state.hints.moneyRecent) || []).map(function (r) { return { kind: r.kind, ms: r.ms, r: r }; });
-      return exp.concat(other).sort(function (a, b) { return (b.ms || 0) - (a.ms || 0); }).slice(0, 20);
-    }
-
-    function recentHtml() {
-      var all = historyItems();
-      if (!all.length) return '';
-      var list = state.showAllRecent ? all : all.slice(0, 5);
-      var tag = function (k) { return { expense: 'расход', income: 'доход', transfer: 'перевод' }[k]; };
-      return '<div class="exp-label" style="margin-top:22px;">История</div>' + list.map(function (x) {
-        var r = x.r, title, sub, amount = moneyText(r.amount), extra = '';
-        if (x.kind === 'expense') {
-          // «повторить» — только для обычных расходов (не автокомиссии, не сверка, не ноль).
-          var auto = /^\[(авто|сверка)\]/i.test(r.note || '') || r.category === 'Корректировка' || !(r.amount > 0);
-          title = r.note || r.category; sub = r.category + ' · ' + r.paymentType; amount = '−' + amount;
-          if (!auto) extra = '<button data-repeat="' + x.i + '">↻ повторить</button>';
-        } else if (x.kind === 'income') {
-          title = r.note || r.category; sub = r.category + ' · ' + r.paymentType; amount = '+' + amount;
-        } else {
-          title = r.from + ' → ' + r.to; sub = 'между счетами';
-        }
-        return '<div class="exp-recent"><div><b>' + escapeHtml(title) + '</b><small>' + tag(x.kind) + ' · ' + escapeHtml(sub) + ' · ' + whenText(r.ms) + '</small></div>' +
-          '<div style="text-align:right;white-space:nowrap;"><b>' + amount + '</b>' + extra + '</div></div>';
-      }).join('') + (!state.showAllRecent && all.length > 5 ? '<button class="exp-more" id="recent-more">Показать ещё ' + (all.length - 5) + '</button>' : '');
-    }
+    function recentHtml() { return histHtml(); } // история по месяцам — history.js
 
     function whenText(ms) {
       if (!ms) return '';
@@ -194,6 +168,7 @@
           (state.mode === 'expense' ? expenseBodyHtml() :
             '<div class="list" id="exp-list">' + moneyBodyHtml() + '<div id="exp-recent">' + recentHtml() + '</div></div>' +
             bottomDockHtml('expense', '<button class="primary-btn" id="submit-expense"' + (mCanSubmit() ? '' : ' disabled') + '>' + mSubmitLabel() + '</button>')) +
+          editSheetHtml() +
         '</div>';
     }
 
@@ -222,8 +197,7 @@
           render();
         };
       });
-      var more = document.getElementById('recent-more');
-      if (more) more.onclick = function () { state.showAllRecent = true; render(); };
+      bindHistory();
     }
 
     // Обновляет всё, кроме полей ввода, — фокус и курсор не сбиваются при наборе.
@@ -275,17 +249,7 @@
         refreshParts();
       });
       tap('[data-payment]', function (b) { state.paymentType = b.getAttribute('data-payment'); state.pick = null; refreshParts(); });
-      tap('[data-repeat]', function (b) {
-        var r = state.hints.recent[Number(b.getAttribute('data-repeat'))];
-        state.note = r.note; state.amount = String(r.amount); state.category = r.category; state.pick = null;
-        if ((state.paymentTypes || []).some(function (p) { return p.type === r.paymentType; })) state.paymentType = r.paymentType;
-        state.known = hintList().filter(function (h) { return noteKey(h.note) === noteKey(r.note); })[0] || null;
-        document.getElementById('note-input').value = state.note;
-        syncAmountInput(); refreshParts();
-        document.getElementById('exp-list').scrollTop = 0;
-      });
-      var more = document.getElementById('recent-more');
-      if (more) more.onclick = function () { state.showAllRecent = true; refreshParts(); };
+      bindHistory();
       var rc = document.getElementById('retry-categories'); if (rc) rc.onclick = loadCategories;
       var rp = document.getElementById('retry-payment-types'); if (rp) rp.onclick = loadPaymentTypes;
     }
@@ -331,6 +295,7 @@
           state.paymentType = defaultPayment();
           showToast('✓ Записано: ' + (sent.note || sent.category) + ' · ' + fmtSum(amount) + ' · ' + sent.paymentType);
           loadHints(); // подсказки и остатки — уже с этим расходом
+          loadHistory(hState().month);
         })
         .catch(function (err) { state.submitting = false; refreshParts(); onError(err); });
     }
@@ -417,6 +382,7 @@
       loadHints();
       loadRentPoints();
       loadMoneySetup();
+      loadHistory();
     }
 
     renderSignedOut();
