@@ -59,12 +59,12 @@ function apiPost(action, body) {
 // Нижние вкладки — только на первых экранах разделов. Внутри шага (пересчёт,
 // оплата, подтверждение) их нет: там «Назад» и «Сохранить», чтобы случайное
 // нажатие на вкладку не сбросило набранное.
-var APP_VERSION = 18;
+var APP_VERSION = 19;
 var TABS = [
   { id: 'home', href: 'index.html', title: 'Главная', icon: '<path d="M5 12l-2 0l9 -9l9 9l-2 0"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7"/><path d="M9 21v-6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v6"/>' },
   { id: 'sales', href: 'sales.html', title: 'Продажа', icon: '<path d="M6 19m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M17 19m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M17 17h-11v-14h-2"/><path d="M6 5l14 1l-1 7h-13"/>' },
   { id: 'inventory', href: 'inventory.html', title: 'Товары', icon: '<path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12l0 9"/><path d="M12 12l-8 -4.5"/>' },
-  { id: 'expense', href: 'expense.html', title: 'Расход', icon: '<path d="M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16l-3 -2l-2 2l-2 -2l-2 2l-2 -2l-3 2"/><path d="M14 8h-2.5a1.5 1.5 0 0 0 0 3h1a1.5 1.5 0 0 1 0 3h-2.5m2 0v1.5m0 -9v1.5"/>' },
+  { id: 'expense', href: 'expense.html', title: 'Деньги', icon: '<path d="M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16l-3 -2l-2 2l-2 -2l-2 2l-2 -2l-3 2"/><path d="M14 8h-2.5a1.5 1.5 0 0 0 0 3h1a1.5 1.5 0 0 1 0 3h-2.5m2 0v1.5m0 -9v1.5"/>' },
 ];
 
 function tabBarHtml(active) {
